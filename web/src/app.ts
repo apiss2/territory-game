@@ -100,7 +100,7 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
   );
   const elSettings = h(
     "section",
-    { id: "settings", class: "settings", hidden: "" },
+    { id: "settings", class: "settings" },
     h("label", {}, "CPU ", selLevel),
     h("label", {}, "先攻 ", selFirst),
     h("label", { class: "check" }, chkGuide, " 補助輪"),
@@ -108,7 +108,7 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
   );
 
   function setSettingsOpen(open: boolean) {
-    elSettings.hidden = !open;
+    elSettings.classList.toggle("open", open);
     btnSettings.setAttribute("aria-expanded", String(open));
   }
 
@@ -342,7 +342,6 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
       elResult.hidden = true;
       return;
     }
-    setSettingsOpen(true);
     const res = resultSummary(st);
     elResult.hidden = false;
     elResult.textContent = res.text;
@@ -443,7 +442,7 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
     await runCpuIfNeeded(token);
   }
 
-  btnSettings.addEventListener("click", () => setSettingsOpen(elSettings.hidden));
+  btnSettings.addEventListener("click", () => setSettingsOpen(!elSettings.classList.contains("open")));
   btnNew.addEventListener("click", () => void startGame());
 
   return { ready: startGame() };

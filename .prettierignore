@@ -1,4 +1,5 @@
 target/
+.cache/
 web/dist/
 web/pkg/
 web/coverage/

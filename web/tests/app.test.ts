@@ -60,14 +60,14 @@ describe("app", () => {
     expect(root.querySelector("#opp-hand")).toBeNull();
     expect(root.querySelectorAll("#hand .card")).toHaveLength(6);
     expect((root.querySelector("#guide") as HTMLInputElement).checked).toBe(false);
-    expect((root.querySelector("#settings") as HTMLElement).hidden).toBe(true);
+    expect(root.querySelector("#settings")?.classList.contains("open")).toBe(false);
     expect(root.querySelector("#settings-toggle")?.getAttribute("aria-expanded")).toBe("false");
 
     (root.querySelector("#settings-toggle") as HTMLButtonElement).click();
-    expect((root.querySelector("#settings") as HTMLElement).hidden).toBe(false);
+    expect(root.querySelector("#settings")?.classList.contains("open")).toBe(true);
     expect(root.querySelector("#settings-toggle")?.getAttribute("aria-expanded")).toBe("true");
     (root.querySelector("#settings-toggle") as HTMLButtonElement).click();
-    expect((root.querySelector("#settings") as HTMLElement).hidden).toBe(true);
+    expect(root.querySelector("#settings")?.classList.contains("open")).toBe(false);
 
     const levelSel = root.querySelector("#level") as HTMLSelectElement;
     levelSel.value = "0";
@@ -75,8 +75,9 @@ describe("app", () => {
 
     const firstSel = root.querySelector("#first") as HTMLSelectElement;
     firstSel.value = "cpu";
+    (root.querySelector("#settings-toggle") as HTMLButtonElement).click();
     (root.querySelector("#new-game") as HTMLButtonElement).click();
-    expect((root.querySelector("#settings") as HTMLElement).hidden).toBe(true);
+    expect(root.querySelector("#settings")?.classList.contains("open")).toBe(false);
     await vi.waitFor(() => {
       expect(window.__tgState?.turn).toBeGreaterThanOrEqual(1);
     });
@@ -115,8 +116,6 @@ describe("app", () => {
 
     const fin = window.__tgState!;
     expect(fin.over).toBe(true);
-    expect((root.querySelector("#settings") as HTMLElement).hidden).toBe(false);
-    expect(root.querySelector("#settings-toggle")?.getAttribute("aria-expanded")).toBe("true");
     const resultEl = root.querySelector("#result") as HTMLElement;
     expect(resultEl.hidden).toBe(false);
     expect(resultEl.textContent).toMatch(/あなたの勝ち|CPU の勝ち|引き分け/);
@@ -279,6 +278,7 @@ describe("app", () => {
     await mountApp(r2, errCpuEngine, { cpuDelayMs: 0 }).ready;
     expect(r2.querySelector("#result")?.textContent).toBe("エラー: cpu failed");
     expect((r2.querySelector("#result") as HTMLElement).className).toBe("result error");
+    expect(r2.querySelector("#turn-text")?.textContent).toBe("CPU の手番");
 
     const errNewEngine: Engine = {
       newGame: async () => {

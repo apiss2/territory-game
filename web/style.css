@@ -47,7 +47,7 @@ h2 {
   border-radius: 8px;
   max-width: calc(100% - 40px);
 }
-.settings[hidden] {
+.settings-toggle {
   display: none;
 }
 .settings select {
@@ -347,11 +347,23 @@ button.primary {
   h1 {
     font-size: 1.05rem;
   }
+  .settings-toggle {
+    display: inline-flex;
+  }
   .settings {
+    display: none;
+  }
+  .settings.open {
     display: flex;
-    margin: 6px 12px 10px;
-    padding: 8px 12px;
+    position: fixed;
+    top: 44px;
+    left: 12px;
+    right: 12px;
+    z-index: 20;
+    margin: 0;
+    padding: 10px 12px;
     max-width: none;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
   }
   .layout {
     grid-template-columns: 1fr;
