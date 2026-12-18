@@ -1,0 +1,15 @@
+[package]
+name = "tg-cli"
+description = "コマンドラインでの対局・自己対戦・UI テスト用ブリッジ"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "tg"
+path = "src/main.rs"
+
+[dependencies]
+tg-engine = { path = "../engine" }
+tg-core = { path = "../core" }
+tg-ai = { path = "../ai" }

@@ -1,0 +1,12 @@
+[package]
+name = "tg-wasm"
+description = "外部依存なしの WASM バインディング（extern \"C\" で export）"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+tg-engine = { path = "../engine" }

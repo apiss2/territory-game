@@ -1,0 +1,10 @@
+[package]
+name = "tg-engine"
+description = "ゲームのセッション管理と JSON API（WASM と CLI で共有）"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+tg-core = { path = "../core" }
+tg-ai = { path = "../ai" }

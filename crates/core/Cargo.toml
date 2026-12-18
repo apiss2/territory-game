@@ -1,0 +1,8 @@
+[package]
+name = "tg-core"
+description = "1次関数陣取りゲームのルール・幾何・面積計算"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
