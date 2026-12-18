@@ -32,11 +32,16 @@ h2 {
   font-weight: 600;
 }
 .settings {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
   gap: 8px 18px;
   align-items: center;
-  padding: 10px 20px;
+  margin: 10px 20px 14px;
+  padding: 10px 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  max-width: calc(100% - 40px);
 }
 .settings select {
   font: inherit;
@@ -232,41 +237,78 @@ button.primary {
   line-height: 20px;
   text-align: center;
 }
-.card.back {
-  background: repeating-linear-gradient(45deg, #6b7a99, #6b7a99 4px, #5a6886 4px, #5a6886 8px);
-  border-color: #4a5672;
-}
 .controls {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 8px;
-  padding: 10px 12px;
+  padding: 12px;
   margin-bottom: 12px;
 }
-.row {
+.eq-builder {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 14px;
   align-items: center;
-  margin-bottom: 8px;
+  gap: 6px;
+  margin-bottom: 12px;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 1.1rem;
 }
-.radio {
-  cursor: pointer;
+.eq-btn {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 5px 10px;
+  font-weight: 700;
+  background: #fff;
+  border: 1px solid #b5afa2;
+}
+.eq-btn.active {
+  background: #eaf2fb;
+  border-color: var(--accent);
+  color: #1d4f85;
+}
+.eq-sign {
+  min-width: 36px;
+  justify-content: center;
+}
+.eq-sub {
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+.eq-op,
+.eq-var {
+  font-weight: 600;
+  padding: 0 2px;
+}
+.eq-slot {
+  display: inline-block;
+  min-width: 32px;
+  padding: 4px 8px;
+  text-align: center;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  color: var(--muted);
+}
+.eq-slot.filled {
+  border-style: solid;
+  border-color: var(--accent);
+  background: #eaf2fb;
+  color: var(--ink);
+  font-weight: 700;
+}
+.eq-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.info {
   font-family: ui-monospace, Menlo, monospace;
   font-size: 0.9rem;
 }
-.sign {
-  font-family: ui-monospace, Menlo, monospace;
-  min-width: 64px;
-}
-.info {
-  min-height: 1.6em;
-  margin-bottom: 8px;
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 0.95rem;
-}
 .info.ok {
   color: #1d4f85;
+  font-weight: 700;
 }
 .info.ng {
   color: #a05a00;

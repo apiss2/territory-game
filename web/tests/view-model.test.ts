@@ -3,7 +3,6 @@ import type { LegalMove, State } from "../src/engine.js";
 import {
   COLORS,
   CPU,
-  FORM_TEXT,
   HUMAN,
   LEVEL_NAMES,
   findMove,
@@ -14,7 +13,9 @@ import {
   resolveFirst,
   resultSummary,
   toPath,
+  toggleAxis,
   toggleCardSelection,
+  toggleReciprocal,
   turnLabel,
 } from "../src/view-model.js";
 
@@ -53,16 +54,21 @@ function baseState(overrides: Partial<State> = {}): State {
 describe("view-model", () => {
   it("exposes constants and freshSelection", () => {
     expect(LEVEL_NAMES).toEqual(["弱い", "普通", "強い"]);
-    expect(FORM_TEXT).toHaveLength(3);
     expect(COLORS).toEqual(["#2f6fb5", "#c4473f"]);
     expect(freshSelection()).toEqual({ cards: [], form: 0, sa: 1, sb: 1 });
   });
 
-  it("toggles card selection up to 2 cards and replaces second", () => {
+  it("toggles card selection, axis, and reciprocal", () => {
     expect(toggleCardSelection([], 0)).toEqual([0]);
     expect(toggleCardSelection([0], 0)).toEqual([]);
     expect(toggleCardSelection([0], 1)).toEqual([0, 1]);
     expect(toggleCardSelection([0, 1], 2)).toEqual([0, 2]);
+    expect(toggleAxis(0)).toBe(2);
+    expect(toggleAxis(1)).toBe(2);
+    expect(toggleAxis(2)).toBe(0);
+    expect(toggleReciprocal(0)).toBe(1);
+    expect(toggleReciprocal(2)).toBe(1);
+    expect(toggleReciprocal(1)).toBe(0);
   });
 
   it("formats numbers and svg paths", () => {
@@ -108,11 +114,8 @@ describe("view-model", () => {
   });
 
   it("builds preview info, turn label, result summary, history line, and first player", () => {
-    expect(previewInfo(0, null)).toEqual({
-      text: "手札から2枚を選んでください（1枚目が a、2枚目が b）",
-      cls: "info",
-    });
-    expect(previewInfo(2, null)).toEqual({ text: "この組み合わせでは引けません", cls: "info ng" });
+    expect(previewInfo(0, null)).toEqual({ text: "カードを2枚選択", cls: "info" });
+    expect(previewInfo(2, null)).toEqual({ text: "引けません", cls: "info ng" });
     const mv0: LegalMove = {
       id: 0,
       i: 0,
@@ -128,8 +131,8 @@ describe("view-model", () => {
       gain: 0,
     };
     const mv1: LegalMove = { ...mv0, gain: 4.5 };
-    expect(previewInfo(2, mv0)).toEqual({ text: "y = 2", cls: "info ok" });
-    expect(previewInfo(2, mv1)).toEqual({ text: "y = 2　獲得見込み +4.5", cls: "info ok" });
+    expect(previewInfo(2, mv0)).toEqual({ text: "", cls: "info ok" });
+    expect(previewInfo(2, mv1)).toEqual({ text: "", cls: "info ok" });
 
     expect(turnLabel(baseState({ over: true }), false)).toBe("終局");
     expect(turnLabel(baseState({ current: HUMAN }), false)).toBe("あなたの手番");

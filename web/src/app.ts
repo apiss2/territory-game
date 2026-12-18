@@ -2,7 +2,6 @@ import { createEngine, type Engine, type LegalMove, type State } from "./engine.
 import {
   COLORS,
   CPU,
-  FORM_TEXT,
   HUMAN,
   LEVEL_NAMES,
   findMove,
@@ -13,7 +12,9 @@ import {
   resolveFirst,
   resultSummary,
   toPath,
+  toggleAxis,
   toggleCardSelection,
+  toggleReciprocal,
   turnLabel,
   type Selection,
 } from "./view-model.js";
@@ -68,12 +69,12 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
   let busy = false;
   let gameToken = 0;
   let cpuLevel: 0 | 1 | 2 = 1;
+  let guide = false;
   let sel: Selection = freshSelection();
 
   const elStatus = h("div", { id: "status", class: "status" });
   const elBoard = h("div", { id: "board", class: "board" });
   const elHand = h("div", { id: "hand", class: "cards" });
-  const elOppHand = h("div", { id: "opp-hand", class: "cards" });
   const elControls = h("div", { id: "controls", class: "controls" });
   const elResult = h("div", { id: "result", class: "result", hidden: "" });
   const elHistory = h("ol", { id: "history", class: "history" });
@@ -88,8 +89,9 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
     { id: "first" },
     h("option", { value: "me" }, "あなた"),
     h("option", { value: "cpu" }, "CPU"),
-    h("option", { value: "random" }, "ランダム"),
+    h("option", { value: "random", selected: "" }, "ランダム"),
   );
+  const chkGuide = h("input", { id: "guide", type: "checkbox" });
   const btnNew = h("button", { id: "new-game", type: "button", class: "primary" }, "新しいゲーム");
 
   root.replaceChildren(
@@ -97,8 +99,9 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
     h(
       "section",
       { class: "settings" },
-      h("label", {}, "CPU の強さ ", selLevel),
+      h("label", {}, "CPU ", selLevel),
       h("label", {}, "先攻 ", selFirst),
+      h("label", { class: "check" }, chkGuide, " 補助輪"),
       btnNew,
     ),
     h(
@@ -110,8 +113,7 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
         { class: "right" },
         elStatus,
         elResult,
-        h("div", { class: "panel" }, h("h2", {}, "CPU の手札"), elOppHand),
-        h("div", { class: "panel" }, h("h2", {}, "あなたの手札"), elHand),
+        h("div", { class: "panel" }, h("h2", {}, "手札"), elHand),
         elControls,
         h("div", { class: "panel" }, h("h2", {}, "履歴"), elHistory),
       ),
@@ -213,30 +215,29 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
     return btn;
   }
 
-  function renderFormControls(dis: Record<string, string>) {
-    return h(
-      "div",
-      { class: "row forms" },
-      ...FORM_TEXT.map((t, k) => {
-        const input = h("input", {
-          type: "radio",
-          name: "form",
-          value: String(k),
-          ...(sel.form === k ? { checked: "" } : {}),
-          ...dis,
-        });
-        input.addEventListener("change", () => {
-          sel.form = k as 0 | 1 | 2;
-          render();
-        });
-        return h("label", { class: "radio" }, input, ` ${t}`);
-      }),
-    );
-  }
-
-  function renderSignControls(st: State, off: boolean) {
+  function renderEquationBuilder(st: State, off: boolean) {
     const va = sel.cards.length > 0 ? st.hands[HUMAN][sel.cards[0]].value : null;
     const vb = sel.cards.length > 1 ? st.hands[HUMAN][sel.cards[1]].value : null;
+    const swapped = sel.form === 2;
+    const recip = sel.form === 1;
+
+    const axisBtn = h(
+      "button",
+      {
+        type: "button",
+        id: "axis-toggle",
+        class: `eq-btn${swapped ? " active" : ""}`,
+        title: "x と y を入れ替え",
+        ...(off ? { disabled: "" } : {}),
+      },
+      swapped ? "x" : "y",
+      h("span", { class: "eq-sub" }, "⇄"),
+    );
+    axisBtn.addEventListener("click", () => {
+      sel.form = toggleAxis(sel.form);
+      render();
+    });
+
     const signBtn = (which: "sa" | "sb", zero: boolean) => {
       const cur = sel[which];
       const b = h(
@@ -244,11 +245,11 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
         {
           type: "button",
           id: `${which}-toggle`,
-          class: "sign",
+          class: "eq-btn eq-sign",
           "data-sign": String(cur),
           ...(off || zero ? { disabled: "" } : {}),
         },
-        `${which === "sa" ? "a" : "b"}: ${cur > 0 ? "+" : "−"}`,
+        cur > 0 ? "+" : "−",
       );
       b.addEventListener("click", () => {
         sel[which] = cur > 0 ? -1 : 1;
@@ -256,26 +257,53 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
       });
       return b;
     };
-    return h("div", { class: "row" }, signBtn("sa", va === 0), signBtn("sb", vb === 0));
+
+    const aLabel = va === null ? "a" : String(va);
+    const recipBtn = h(
+      "button",
+      {
+        type: "button",
+        id: "recip-toggle",
+        class: `eq-btn${recip ? " active" : ""}`,
+        title: "傾きを逆数にする",
+        ...(off || va === 0 ? { disabled: "" } : {}),
+      },
+      recip ? `1/${aLabel}` : aLabel,
+      h("span", { class: "eq-sub" }, "1/a"),
+    );
+    recipBtn.addEventListener("click", () => {
+      sel.form = toggleReciprocal(sel.form);
+      render();
+    });
+
+    const bSlot = h("span", { class: `eq-slot${vb !== null ? " filled" : ""}` }, vb === null ? "b" : String(vb));
+
+    return h(
+      "div",
+      { class: "eq-builder" },
+      axisBtn,
+      h("span", { class: "eq-op" }, "="),
+      signBtn("sa", va === 0),
+      recipBtn,
+      h("span", { class: "eq-var" }, swapped ? "y" : "x"),
+      signBtn("sb", vb === 0),
+      bSlot,
+    );
   }
 
   function renderControls(st: State, move: LegalMove | null, myTurn: boolean) {
     const off = !myTurn || busy;
-    const dis: Record<string, string> = off ? { disabled: "" } : {};
     const info = previewInfo(sel.cards.length, move);
     const play = h(
       "button",
       { id: "play-btn", type: "button", class: "primary", ...(off || !move ? { disabled: "" } : {}) },
-      "この線を引く",
+      "線を引く",
     );
     play.addEventListener("click", () => void onPlay(move!));
 
     elControls.replaceChildren(
-      h("h2", {}, "線を作る"),
-      renderFormControls(dis),
-      renderSignControls(st, off),
-      h("div", { id: "preview-info", class: info.cls }, info.text),
-      play,
+      renderEquationBuilder(st, off),
+      h("div", { class: "eq-actions" }, play, h("span", { id: "preview-info", class: info.cls }, info.text)),
     );
   }
 
@@ -312,9 +340,6 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
   function renderHands(st: State, myTurn: boolean) {
     const canPick = myTurn && !busy;
     elHand.replaceChildren(...st.hands[HUMAN].map((_, k) => cardEl(st, k, canPick)));
-    elOppHand.replaceChildren(
-      ...st.hands[CPU].map(() => h("span", { class: "card back", "aria-label": "裏向きのカード" }, "")),
-    );
   }
 
   function renderHistory(st: State) {
@@ -327,7 +352,7 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
     window.__tgState = st!;
     const myTurn = !st!.over && st!.current === HUMAN;
     const move = myTurn ? findMove(st!, sel) : null;
-    renderBoard(st!, move);
+    renderBoard(st!, guide ? move : null);
     renderStatus(st!);
     renderResult(st!);
     renderHands(st!, myTurn);
@@ -360,8 +385,8 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
         setState(st);
       } catch (e) {
         busy = false;
-        reportError(e);
         render();
+        reportError(e);
         return;
       }
     }
@@ -378,8 +403,8 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
       setState(st);
     } catch (e) {
       busy = false;
-      reportError(e);
       render();
+      reportError(e);
       return;
     }
     await runCpuIfNeeded(token);
@@ -389,6 +414,7 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
     const token = ++gameToken;
     busy = true;
     cpuLevel = Number(selLevel.value) as 0 | 1 | 2;
+    guide = chkGuide.checked;
     const first = resolveFirst(selFirst.value, randomFn());
     try {
       const st = await engine.newGame(seedFn(), first);
@@ -405,9 +431,6 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
   }
 
   btnNew.addEventListener("click", () => void startGame());
-  selLevel.addEventListener("change", () => {
-    cpuLevel = Number(selLevel.value) as 0 | 1 | 2;
-  });
 
   return { ready: startGame() };
 }

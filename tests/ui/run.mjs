@@ -95,7 +95,8 @@ try {
 
     await page.click(`#hand .card[data-idx="${m.i}"]`);
     await page.click(`#hand .card[data-idx="${m.j}"]`);
-    await page.check(`input[name=form][value="${m.form}"]`);
+    if (m.form === 2) await page.click("#axis-toggle");
+    else if (m.form === 1) await page.click("#recip-toggle");
     for (const [key, sign, card] of [
       ["sa", m.sa, hand[m.i]],
       ["sb", m.sb, hand[m.j]],
@@ -105,10 +106,7 @@ try {
       if (Number(cur) !== sign) await page.click(`#${key}-toggle`);
     }
 
-    const info = await page.textContent("#preview-info");
-    if (!info.includes(m.label)) throw new Error(`プレビュー表示が想定と違います: "${info}" (期待 ${m.label})`);
-    if (m.gain > 0 && !info.includes("獲得見込み")) throw new Error(`獲得見込みが表示されません: ${info}`);
-    if (await page.isDisabled("#play-btn")) throw new Error("「この線を引く」が無効のままです");
+    if (await page.isDisabled("#play-btn")) throw new Error("「線を引く」が無効のままです");
 
     if (moves === 3 && !midShot) {
       await shot("02-preview.png");

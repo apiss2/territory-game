@@ -3,7 +3,6 @@ import type { HistoryEntry, LegalMove, State } from "./engine.js";
 export const HUMAN = 0;
 export const CPU = 1;
 export const LEVEL_NAMES = ["弱い", "普通", "強い"] as const;
-export const FORM_TEXT = ["y = ±ax ± b", "y = ±(1/a)x ± b", "x = ±ay ± b"] as const;
 export const COLORS = ["#2f6fb5", "#c4473f"] as const;
 
 export interface Selection {
@@ -24,6 +23,14 @@ export function toggleCardSelection(cards: number[], idx: number): number[] {
   else if (next.length < 2) next.push(idx);
   else next[1] = idx;
   return next;
+}
+
+export function toggleAxis(form: 0 | 1 | 2): 0 | 1 | 2 {
+  return form === 2 ? 0 : 2;
+}
+
+export function toggleReciprocal(form: 0 | 1 | 2): 0 | 1 | 2 {
+  return form === 1 ? 0 : 1;
 }
 
 export function fmt(v: number): string {
@@ -49,13 +56,12 @@ export function findMove(st: State, s: Selection): LegalMove | null {
 
 export function previewInfo(cardsCount: number, move: LegalMove | null): { text: string; cls: string } {
   if (cardsCount < 2) {
-    return { text: "手札から2枚を選んでください（1枚目が a、2枚目が b）", cls: "info" };
+    return { text: "カードを2枚選択", cls: "info" };
   }
   if (move) {
-    const gainText = move.gain > 0 ? `　獲得見込み +${fmt(move.gain)}` : "";
-    return { text: `${move.label}${gainText}`, cls: "info ok" };
+    return { text: "", cls: "info ok" };
   }
-  return { text: "この組み合わせでは引けません", cls: "info ng" };
+  return { text: "引けません", cls: "info ng" };
 }
 
 export function turnLabel(st: State, busy: boolean): string {
