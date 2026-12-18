@@ -1,4 +1,3 @@
-// 1次関数陣取りゲームの UI。ルール判定はすべてエンジン側で行い、ここでは描画と入力だけを扱う。
 import { createEngine, type Engine, type LegalMove, type State } from "./engine.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -8,9 +7,8 @@ const LEVEL_NAMES = ["弱い", "普通", "強い"];
 const FORM_TEXT = ["y = ±ax ± b", "y = ±(1/a)x ± b", "x = ±ay ± b"];
 const COLORS = ["#2f6fb5", "#c4473f"];
 
-/** プレイヤーごとの選択状態。手札は i 番目のインデックスで持つ */
 interface Selection {
-  cards: number[]; // 1枚目が係数 a、2枚目が係数 b
+  cards: number[];
   form: 0 | 1 | 2;
   sa: 1 | -1;
   sb: 1 | -1;
@@ -18,16 +16,14 @@ interface Selection {
 
 let engine: Engine;
 let state: State | null = null;
-let busy = false; // CPU 思考中や通信中は操作を無効化する
-let gameToken = 0; // 新しいゲームを始めたら古い CPU 呼び出しを無視するための世代番号
+let busy = false;
+let gameToken = 0;
 let cpuLevel: 0 | 1 | 2 = 1;
 let sel: Selection = freshSelection();
 
 function freshSelection(): Selection {
   return { cards: [], form: 0, sa: 1, sb: 1 };
 }
-
-// ---- DOM ヘルパ ----
 
 function h<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -52,8 +48,6 @@ function s<K extends keyof SVGElementTagNameMap>(
 }
 
 const fmt = (v: number) => (Math.round(v * 100) / 100).toFixed(2).replace(/\.?0+$/, "") || "0";
-
-// ---- 初期レイアウト ----
 
 const app = document.getElementById("app")!;
 const elStatus = h("div", { id: "status", class: "status" });
@@ -104,8 +98,6 @@ app.append(
   ),
 );
 
-// ---- 盤面の描画 ----
-
 const R = 10;
 const toPath = (ring: [number, number][]) =>
   ring.map(([x, y], k) => `${k === 0 ? "M" : "L"}${x} ${-y}`).join(" ") + " Z";
@@ -119,15 +111,13 @@ function renderBoard(st: State, preview: LegalMove | null) {
   });
   const grid = s("g", { class: "grid" });
   for (let k = -R; k <= R; k++) {
-    const major = k % 5 === 0;
-    const cls = major ? "major" : "minor";
+    const cls = k % 5 === 0 ? "major" : "minor";
     grid.append(s("line", { x1: k, y1: -R, x2: k, y2: R, class: cls }));
     grid.append(s("line", { x1: -R, y1: k, x2: R, y2: k, class: cls }));
   }
   svg.append(s("rect", { x: -R, y: -R, width: 2 * R, height: 2 * R, class: "frame" }), grid);
   svg.append(s("line", { x1: -R, y1: 0, x2: R, y2: 0, class: "axis" }));
   svg.append(s("line", { x1: 0, y1: -R, x2: 0, y2: R, class: "axis" }));
-  // 目盛りの数字（原点以外、2 刻み）
   for (let k = -R; k <= R; k += 2) {
     if (k === 0) continue;
     svg.append(s("text", { x: k, y: 0.75, class: "tick", "text-anchor": "middle" }, String(k)));
@@ -183,8 +173,6 @@ function renderBoard(st: State, preview: LegalMove | null) {
   elBoard.replaceChildren(svg);
 }
 
-// ---- 手札・操作 ----
-
 function cardEl(st: State, idx: number, enabled: boolean): HTMLButtonElement {
   const c = st.hands[HUMAN][idx];
   const pos = sel.cards.indexOf(idx);
@@ -206,7 +194,7 @@ function cardEl(st: State, idx: number, enabled: boolean): HTMLButtonElement {
     const at = sel.cards.indexOf(idx);
     if (at >= 0) sel.cards.splice(at, 1);
     else if (sel.cards.length < 2) sel.cards.push(idx);
-    else sel.cards[1] = idx; // 3枚目をクリックしたら b を差し替える
+    else sel.cards[1] = idx;
     render();
   });
   return btn;
@@ -229,13 +217,8 @@ function findMove(st: State): LegalMove | null {
   );
 }
 
-function renderControls(st: State, move: LegalMove | null, myTurn: boolean) {
-  const off = !myTurn || busy;
-  const dis: Record<string, string> = off ? { disabled: "" } : {};
-  const va = sel.cards.length > 0 ? st.hands[HUMAN][sel.cards[0]].value : null;
-  const vb = sel.cards.length > 1 ? st.hands[HUMAN][sel.cards[1]].value : null;
-
-  const forms = h(
+function renderFormControls(dis: Record<string, string>) {
+  return h(
     "div",
     { class: "row forms" },
     ...FORM_TEXT.map((t, k) => {
@@ -253,7 +236,11 @@ function renderControls(st: State, move: LegalMove | null, myTurn: boolean) {
       return h("label", { class: "radio" }, input, ` ${t}`);
     }),
   );
+}
 
+function renderSignControls(st: State, off: boolean) {
+  const va = sel.cards.length > 0 ? st.hands[HUMAN][sel.cards[0]].value : null;
+  const vb = sel.cards.length > 1 ? st.hands[HUMAN][sel.cards[1]].value : null;
   const signBtn = (which: "sa" | "sb", zero: boolean) => {
     const cur = sel[which];
     const b = h(
@@ -273,10 +260,12 @@ function renderControls(st: State, move: LegalMove | null, myTurn: boolean) {
     });
     return b;
   };
-  const signs = h("div", { class: "row" }, signBtn("sa", va === 0), signBtn("sb", vb === 0));
+  return h("div", { class: "row" }, signBtn("sa", va === 0), signBtn("sb", vb === 0));
+}
 
-  const children: Node[] = [h("h2", {}, "線を作る"), forms, signs];
-
+function renderControls(st: State, move: LegalMove | null, myTurn: boolean) {
+  const off = !myTurn || busy;
+  const dis: Record<string, string> = off ? { disabled: "" } : {};
   let info: string;
   let infoCls = "info";
   if (sel.cards.length < 2) {
@@ -288,30 +277,23 @@ function renderControls(st: State, move: LegalMove | null, myTurn: boolean) {
     info = "この組み合わせでは引けません";
     infoCls += " ng";
   }
-  children.push(h("div", { id: "preview-info", class: infoCls }, info));
-
   const play = h(
     "button",
     { id: "play-btn", type: "button", class: "primary", ...(off || !move ? { disabled: "" } : {}) },
     "この線を引く",
   );
   play.addEventListener("click", () => void onPlay(move!));
-  children.push(play);
 
-  elControls.replaceChildren(...children);
+  elControls.replaceChildren(
+    h("h2", {}, "線を作る"),
+    renderFormControls(dis),
+    renderSignControls(st, off),
+    h("div", { id: "preview-info", class: infoCls }, info),
+    play,
+  );
 }
 
-// ---- 全体の再描画 ----
-
-function render() {
-  const st = state;
-  if (!st) return;
-  window.__tgState = st;
-  const myTurn = !st.over && st.current === HUMAN;
-  const move = myTurn ? findMove(st) : null;
-
-  renderBoard(st, move);
-
+function renderStatus(st: State) {
   const turnNo = Math.min(st.turn + 1, st.rules.turns);
   let turnText: string;
   if (st.over) turnText = "終局";
@@ -332,28 +314,29 @@ function render() {
       h("span", { id: "turn-text", class: st.current === CPU && !st.over ? "cpu-turn" : "" }, turnText),
     ),
   );
+}
 
-  // 終局表示
-  if (st.over) {
-    const w = st.winner;
-    const msg = w === HUMAN ? "あなたの勝ち" : w === CPU ? "CPU の勝ち" : "引き分け";
-    elResult.hidden = false;
-    elResult.textContent = `${msg}（${fmt(st.scores[0])} - ${fmt(st.scores[1])}）`;
-    elResult.className = `result ${w === HUMAN ? "win" : w === CPU ? "lose" : "draw"}`;
-  } else {
+function renderResult(st: State) {
+  if (!st.over) {
     elResult.hidden = true;
+    return;
   }
+  const w = st.winner;
+  const msg = w === HUMAN ? "あなたの勝ち" : w === CPU ? "CPU の勝ち" : "引き分け";
+  elResult.hidden = false;
+  elResult.textContent = `${msg}（${fmt(st.scores[0])} - ${fmt(st.scores[1])}）`;
+  elResult.className = `result ${w === HUMAN ? "win" : w === CPU ? "lose" : "draw"}`;
+}
 
-  // 手札
+function renderHands(st: State, myTurn: boolean) {
   const canPick = myTurn && !busy;
   elHand.replaceChildren(...st.hands[HUMAN].map((_, k) => cardEl(st, k, canPick)));
   elOppHand.replaceChildren(
     ...st.hands[CPU].map(() => h("span", { class: "card back", "aria-label": "裏向きのカード" }, "")),
   );
+}
 
-  renderControls(st, move, myTurn);
-
-  // 履歴（新しいものが上）
+function renderHistory(st: State) {
   const items = [...st.history].reverse().map((e) => {
     const who = e.player === HUMAN ? "あなた" : "CPU";
     if (e.type === "pass") return h("li", { class: `p${e.player}` }, `${who}: パス`);
@@ -363,7 +346,19 @@ function render() {
   elHistory.replaceChildren(...items);
 }
 
-// ---- 進行 ----
+function render() {
+  const st = state;
+  if (!st) return;
+  window.__tgState = st;
+  const myTurn = !st.over && st.current === HUMAN;
+  const move = myTurn ? findMove(st) : null;
+  renderBoard(st, move);
+  renderStatus(st);
+  renderResult(st);
+  renderHands(st, myTurn);
+  renderControls(st, move, myTurn);
+  renderHistory(st);
+}
 
 function setState(st: State) {
   state = st;
@@ -427,7 +422,7 @@ async function startGame() {
   const f = selFirst.value;
   const first: 0 | 1 = f === "me" ? HUMAN : f === "cpu" ? CPU : (Math.random() < 0.5 ? HUMAN : CPU);
   try {
-    const st = await engine.newGame(randomSeed(), first, false);
+    const st = await engine.newGame(randomSeed(), first);
     if (token !== gameToken) return;
     sel = freshSelection();
     busy = false;

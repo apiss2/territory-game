@@ -1,6 +1,3 @@
-//! 外部 crate を使わない決定的な乱数（SplitMix64）。
-//! 同じシードなら同じ山札になるので、対局の再現やテストに使える。
-
 #[derive(Clone, Debug)]
 pub struct Rng(u64);
 
@@ -17,12 +14,10 @@ impl Rng {
         z ^ (z >> 31)
     }
 
-    /// [0, n) の一様乱数
     pub fn below(&mut self, n: usize) -> usize {
         (self.next_u64() % n as u64) as usize
     }
 
-    /// [0, 1) の一様乱数
     pub fn unit(&mut self) -> f64 {
         (self.next_u64() >> 11) as f64 / (1u64 << 53) as f64
     }
@@ -32,5 +27,37 @@ impl Rng {
             let j = self.below(i + 1);
             v.swap(i, j);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deterministic_and_bounded() {
+        let mut r1 = Rng::new(42);
+        let mut r2 = Rng::new(42);
+        for _ in 0..20 {
+            assert_eq!(r1.next_u64(), r2.next_u64());
+        }
+        for _ in 0..20 {
+            assert!(r1.below(7) < 7);
+            let u = r1.unit();
+            assert!((0.0..1.0).contains(&u));
+        }
+    }
+
+    #[test]
+    fn shuffle_preserves_elements() {
+        let mut empty: [i32; 0] = [];
+        Rng::new(1).shuffle(&mut empty);
+        let mut single = [9];
+        Rng::new(1).shuffle(&mut single);
+        assert_eq!(single, [9]);
+        let mut arr = [1, 2, 3, 4, 5, 6];
+        Rng::new(99).shuffle(&mut arr);
+        arr.sort();
+        assert_eq!(arr, [1, 2, 3, 4, 5, 6]);
     }
 }

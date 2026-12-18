@@ -1,8 +1,3 @@
-//! CPU（弱い / 普通 / 強い）
-//!
-//! どのレベルも相手の手札は見ない。先読みが必要な「強い」は、相手の手札と山札を
-//! 見えないカードからランダムに作り直した局面（determinization）を複数作って評価する。
-
 use tg_core::{Game, LegalMove, Move, Rng, Seg};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,27 +18,20 @@ impl Level {
     }
 }
 
-/// 「強い」の探索パラメータ
 #[derive(Clone, Copy, Debug)]
 pub struct StrongParams {
-    /// 先読みする候補手の数
     pub candidates: usize,
-    /// 候補手ごとの determinization の数
     pub samples: usize,
-    /// 自分の次の手の獲得見込みの重み
     pub w_next: f64,
-    /// 相手の次の手の獲得見込みの重み
     pub w_opp: f64,
 }
 
 impl Default for StrongParams {
     fn default() -> Self {
-        // 候補 10 x 4 サンプルとほぼ同じ強さで、思考時間は半分以下（自己対戦で確認）
         StrongParams { candidates: 6, samples: 3, w_next: 0.5, w_opp: 0.8 }
     }
 }
 
-/// 自分・相手の線分とそれぞれ何回交わるか
 fn crossings(game: &Game, player: u8, seg: &Seg) -> (usize, usize) {
     let mut own = 0;
     let mut opp = 0;
@@ -59,7 +47,6 @@ fn crossings(game: &Game, player: u8, seg: &Seg) -> (usize, usize) {
     (own, opp)
 }
 
-/// 1手だけ見た評価: 獲得面積 + 盤面の構造（自分の線との交点が多いほど次に囲みやすい）
 fn quick_score(game: &Game, player: u8, m: &LegalMove) -> f64 {
     let gain = game.gain_with(player, &m.seg).to_f64();
     let (own, opp) = crossings(game, player, &m.seg);
@@ -86,7 +73,6 @@ pub fn choose(game: &Game, level: Level, rng: &mut Rng) -> Option<Move> {
     }
 }
 
-/// 弱い: ほぼランダム。たまに目の前の獲得だけ拾う
 fn choose_weak(game: &Game, rng: &mut Rng) -> Option<Move> {
     let moves = game.legal_moves();
     if moves.is_empty() {
@@ -102,7 +88,6 @@ fn choose_weak(game: &Game, rng: &mut Rng) -> Option<Move> {
     Some(moves[rng.below(moves.len())].mv)
 }
 
-/// 普通: 1手先の評価が最大の手（同点はランダム）
 fn choose_normal(game: &Game, rng: &mut Rng) -> Option<Move> {
     let player = game.current();
     let mut best: Option<(f64, Move)> = None;
@@ -115,10 +100,36 @@ fn choose_normal(game: &Game, rng: &mut Rng) -> Option<Move> {
     best.map(|(_, mv)| mv)
 }
 
-/// 強い: 候補手を絞り、相手の最善応手と自分の次の手を determinization で見積もる
+fn evaluate_sample(game: &Game, me: u8, m: &LegalMove, rng: &mut Rng, params: StrongParams) -> f64 {
+    let mut d = game.determinize(me, rng);
+    let mut v = d.play(&m.mv).expect("candidate must be legal").to_f64();
+    if !d.is_over() && d.current() != me {
+        if let Some((og, omv)) = best_gain(&d) {
+            v -= params.w_opp * og;
+            d.play(&omv).expect("legal");
+        }
+    }
+    if !d.is_over() && d.current() == me {
+        if let Some((ng, _)) = best_gain(&d) {
+            v += params.w_next * ng;
+        }
+    }
+    v
+}
+
+fn evaluate_candidate(game: &Game, me: u8, quick: f64, m: &LegalMove, rng: &mut Rng, params: StrongParams) -> f64 {
+    let mut acc = 0.0;
+    for _ in 0..params.samples {
+        acc += evaluate_sample(game, me, m, rng, params);
+    }
+    let structure = quick - game.gain_with(me, &m.seg).to_f64();
+    acc / params.samples as f64 + 0.5 * structure
+}
+
 pub fn choose_strong(game: &Game, rng: &mut Rng, params: StrongParams) -> Option<Move> {
     let me = game.current();
-    let mut cands: Vec<(f64, LegalMove)> = game.legal_lines().into_iter().map(|m| (quick_score(game, me, &m) + rng.unit() * 0.01, m)).collect();
+    let mut cands: Vec<(f64, LegalMove)> =
+        game.legal_lines().into_iter().map(|m| (quick_score(game, me, &m) + rng.unit() * 0.01, m)).collect();
     if cands.is_empty() {
         return None;
     }
@@ -127,27 +138,7 @@ pub fn choose_strong(game: &Game, rng: &mut Rng, params: StrongParams) -> Option
 
     let mut best: Option<(f64, Move)> = None;
     for (quick, m) in &cands {
-        let mut acc = 0.0;
-        for _ in 0..params.samples {
-            let mut d = game.determinize(me, rng);
-            let gain = d.play(&m.mv).expect("candidate must be legal").to_f64();
-            let mut v = gain;
-            if !d.is_over() && d.current() != me {
-                if let Some((og, omv)) = best_gain(&d) {
-                    v -= params.w_opp * og;
-                    d.play(&omv).expect("legal");
-                }
-            }
-            if !d.is_over() && d.current() == me {
-                if let Some((ng, _)) = best_gain(&d) {
-                    v += params.w_next * ng;
-                }
-            }
-            acc += v;
-        }
-        // 獲得以外の構造点（quick と gain の差）を少しだけ加える
-        let structure = *quick - game.gain_with(me, &m.seg).to_f64();
-        let value = acc / params.samples as f64 + 0.5 * structure;
+        let value = evaluate_candidate(game, me, *quick, m, rng, params);
         if best.map_or(true, |(b, _)| value > b) {
             best = Some((value, m.mv));
         }
@@ -174,8 +165,6 @@ mod tests {
 
     #[test]
     fn strong_does_not_read_opponent_hand() {
-        // 相手の手札だけを変えても、同じ乱数なら同じ手を選ぶ
-        // 相手の手札と山札の中身を入れ替えても（見えないカードの集合は同じ）、同じ手を選ぶ
         let mut g = Game::new(11, 0, Rules::default());
         let mut rng = Rng::new(3);
         for _ in 0..4 {
@@ -193,6 +182,21 @@ mod tests {
             let a = choose(&g, level, &mut Rng::new(5));
             let b = choose(&g2, level, &mut Rng::new(5));
             assert_eq!(a, b, "{level:?}");
+        }
+    }
+
+    #[test]
+    fn level_from_u8_and_game_over() {
+        assert_eq!(Level::from_u8(0), Some(Level::Weak));
+        assert_eq!(Level::from_u8(1), Some(Level::Normal));
+        assert_eq!(Level::from_u8(2), Some(Level::Strong));
+        assert_eq!(Level::from_u8(3), None);
+        let mut rules = Rules::default();
+        rules.turns = 0;
+        let g = Game::new(1, 0, rules);
+        assert!(g.is_over());
+        for level in [Level::Weak, Level::Normal, Level::Strong] {
+            assert_eq!(choose(&g, level, &mut Rng::new(1)), None);
         }
     }
 }

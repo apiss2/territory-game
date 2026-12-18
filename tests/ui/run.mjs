@@ -1,4 +1,3 @@
-// UI テストハーネス: ネイティブ CLI ブリッジを Playwright 経由で WASM の代わりに差し込み、終局まで操作する。
 import { createRequire } from "node:module";
 import http from "node:http";
 import fs from "node:fs";
@@ -16,7 +15,6 @@ fs.mkdirSync(outDir, { recursive: true });
 
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".map": "application/json", ".wasm": "application/wasm" };
 
-// 静的配信（ポートは OS に割り当てさせる）
 const server = http.createServer((req, res) => {
   const p = decodeURIComponent(new URL(req.url, "http://x").pathname);
   const file = path.join(webDir, p === "/" ? "index.html" : p);
@@ -30,7 +28,6 @@ const server = http.createServer((req, res) => {
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const port = server.address().port;
 
-// ブリッジ: 1 行送って 1 行受け取る。要求はキューで直列化する
 const child = spawn(path.join(root, "target/release/tg"), ["bridge"], { stdio: ["pipe", "pipe", "inherit"] });
 let buf = "";
 const waiters = [];
@@ -62,7 +59,6 @@ try {
   await page.exposeFunction("__tgBridge", (cmd) => bridge(cmd));
   await page.goto(`http://127.0.0.1:${port}/index.html?engine=bridge`);
 
-  // 先攻あなた・CPU 普通で新規ゲーム
   await page.selectOption("#level", "1");
   await page.selectOption("#first", "me");
   await page.click("#new-game");
@@ -83,12 +79,11 @@ try {
     const m = st.legal.reduce((a, b) => (b.gain > a.gain ? b : a));
     const hand = st.hands[0];
 
-    // 手札クリック: i が a、j が b
     await page.click(`#hand .card[data-idx="${m.i}"]`);
     await page.click(`#hand .card[data-idx="${m.j}"]`);
     await page.check(`input[name=form][value="${m.form}"]`);
     for (const [key, sign, card] of [["sa", m.sa, hand[m.i]], ["sb", m.sb, hand[m.j]]]) {
-      if (card.value === 0) continue; // 値 0 のカードは符号を無視する
+      if (card.value === 0) continue;
       const cur = await page.getAttribute(`#${key}-toggle`, "data-sign");
       if (Number(cur) !== sign) await page.click(`#${key}-toggle`);
     }
@@ -98,7 +93,6 @@ try {
     if (m.gain > 0 && !info.includes("獲得見込み")) throw new Error(`獲得見込みが表示されません: ${info}`);
     if (await page.isDisabled("#play-btn")) throw new Error("「この線を引く」が無効のままです");
 
-    // 数手後にスクリーンショット（プレビュー表示中）
     if (moves === 3 && !midShot) { await shot("02-preview.png"); midShot = true; }
 
     const turn0 = st.turn;
@@ -120,7 +114,6 @@ try {
   const expected = fin.winner === 0 ? "あなたの勝ち" : fin.winner === 1 ? "CPU の勝ち" : "引き分け";
   if (!resultText.includes(expected)) throw new Error(`勝敗表示が winner と不一致: ${resultText}`);
 
-  // 狭い画面のレイアウトも撮影しておく
   await page.setViewportSize({ width: 420, height: 900 });
   await shot("05-narrow.png");
 

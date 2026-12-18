@@ -1,5 +1,3 @@
-//! 1次関数陣取りゲームのコア。外部 crate に依存しない。
-
 pub mod arrangement;
 pub mod cards;
 pub mod game;

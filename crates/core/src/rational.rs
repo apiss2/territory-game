@@ -1,8 +1,3 @@
-//! i128 ベースの厳密な有理数。
-//!
-//! 直線はすべて整数係数 `a x + b y = c`（|a|,|b| <= 10, |c| <= 100）なので、
-//! 交点の分母は高々 200 程度に収まる。面積計算で分母が掛け合わされても i128 で足りる。
-
 use std::cmp::Ordering;
 use std::fmt;
 use std::ops::{Add, Div, Mul, Neg, Sub};
@@ -70,7 +65,6 @@ impl Q {
         self.n as f64 / self.d as f64
     }
 
-    /// 2点の中点などに使う (a + b) / 2
     pub fn mid(a: Q, b: Q) -> Q {
         (a + b) / Q::int(2)
     }
@@ -116,7 +110,6 @@ impl Neg for Q {
 impl Mul for Q {
     type Output = Q;
     fn mul(self, o: Q) -> Q {
-        // 先に約分してからかけるとオーバーフローしにくい
         let g1 = gcd_i128(self.n, o.d).max(1);
         let g2 = gcd_i128(o.n, self.d).max(1);
         Q::new(mul(self.n / g1, o.n / g2), mul(self.d / g2, o.d / g1))
@@ -168,5 +161,30 @@ mod tests {
         assert_eq!(Q::new(2, -4), Q::new(-1, 2));
         assert!(Q::new(1, 3) < Q::new(1, 2));
         assert_eq!(Q::new(-3, 6).to_string(), "-1/2");
+        assert_eq!(Q::int(5).to_string(), "5");
+        assert_eq!(Q::new(0, -7), Q::ZERO);
+        assert_eq!(Q::default(), Q::ZERO);
+        assert_eq!(Q::ZERO.num(), 0);
+        assert_eq!(Q::ZERO.den(), 1);
+        assert!(Q::ZERO.is_zero());
+        assert!(!Q::ONE.is_zero());
+        assert_eq!(Q::new(-3, 4).signum(), -1);
+        assert_eq!(Q::ZERO.signum(), 0);
+        assert_eq!(Q::new(3, 4).signum(), 1);
+        assert_eq!(Q::new(-3, 4).abs(), Q::new(3, 4));
+        assert_eq!(Q::mid(Q::int(1), Q::int(2)), Q::new(3, 2));
+        assert_eq!(Q::new(1, 4).to_f64(), 0.25);
+    }
+
+    #[test]
+    #[should_panic(expected = "denominator must not be zero")]
+    fn zero_denominator_panics() {
+        let _ = Q::new(1, 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "division by zero")]
+    fn division_by_zero_panics() {
+        let _ = Q::ONE / Q::ZERO;
     }
 }
