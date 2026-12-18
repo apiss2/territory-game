@@ -137,7 +137,12 @@ fn build_graph(segs: &[Seg]) -> (Vec<Pt>, BTreeSet<(usize, usize)>) {
     let mut verts: Vec<Pt> = Vec::new();
     let mut edges: BTreeSet<(usize, usize)> = BTreeSet::new();
     for (i, s) in segs.iter().enumerate() {
-        let others: Vec<Seg> = segs.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, o)| *o).collect();
+        let others: Vec<Seg> = segs
+            .iter()
+            .enumerate()
+            .filter(|(j, _)| *j != i)
+            .map(|(_, o)| *o)
+            .collect();
         let pts = split_points(s, &others);
         let ids: Vec<usize> = pts
             .iter()
@@ -233,7 +238,11 @@ fn trace_cycles(verts: &[Pt], alive_edges: &[(usize, usize)]) -> Vec<(Vec<usize>
     cycles
 }
 
-fn assign_holes(verts: &[Pt], alive_edges: &[(usize, usize)], cycles: Vec<(Vec<usize>, Q)>) -> Vec<Face> {
+fn assign_holes(
+    verts: &[Pt],
+    alive_edges: &[(usize, usize)],
+    cycles: Vec<(Vec<usize>, Q)>,
+) -> Vec<Face> {
     let mut dsu = Dsu((0..verts.len()).collect());
     for &(u, v) in alive_edges {
         dsu.union(u, v);
@@ -244,7 +253,13 @@ fn assign_holes(verts: &[Pt], alive_edges: &[(usize, usize)], cycles: Vec<(Vec<u
     for (ring_v, a2) in cycles {
         let comp = dsu.find(ring_v[0]);
         if a2 > Q::ZERO {
-            faces.push((Face { rings: vec![ring_pts(&ring_v)], area: a2 / Q::int(2) }, comp));
+            faces.push((
+                Face {
+                    rings: vec![ring_pts(&ring_v)],
+                    area: a2 / Q::int(2),
+                },
+                comp,
+            ));
         } else if a2 < Q::ZERO {
             holes.push((ring_pts(&ring_v), comp, a2.abs() / Q::int(2)));
         }
@@ -324,7 +339,11 @@ mod tests {
 
     #[test]
     fn chord_segment_splits_triangle() {
-        let short = Seg { line: Line::new(1, 1, 3).unwrap(), p: Pt::int(0, 3), q: Pt::int(3, 0) };
+        let short = Seg {
+            line: Line::new(1, 1, 3).unwrap(),
+            p: Pt::int(0, 3),
+            q: Pt::int(3, 0),
+        };
         let faces = bounded_faces(&[full(1, 0, 0), full(0, 1, 0), full(1, 1, 8), short]);
         let mut areas: Vec<Q> = faces.iter().map(|f| f.area).collect();
         areas.sort();
@@ -335,9 +354,21 @@ mod tests {
     fn hole_component() {
         let big = [full(1, 0, -6), full(0, 1, -6), full(1, 1, 2)];
         let small = [
-            Seg { line: Line::new(1, 0, -4).unwrap(), p: Pt::int(-4, -4), q: Pt::int(-4, -2) },
-            Seg { line: Line::new(0, 1, -4).unwrap(), p: Pt::int(-4, -4), q: Pt::int(-2, -4) },
-            Seg { line: Line::new(1, 1, -6).unwrap(), p: Pt::int(-4, -2), q: Pt::int(-2, -4) },
+            Seg {
+                line: Line::new(1, 0, -4).unwrap(),
+                p: Pt::int(-4, -4),
+                q: Pt::int(-4, -2),
+            },
+            Seg {
+                line: Line::new(0, 1, -4).unwrap(),
+                p: Pt::int(-4, -4),
+                q: Pt::int(-2, -4),
+            },
+            Seg {
+                line: Line::new(1, 1, -6).unwrap(),
+                p: Pt::int(-4, -2),
+                q: Pt::int(-2, -4),
+            },
         ];
         let mut segs = big.to_vec();
         segs.extend_from_slice(&small);

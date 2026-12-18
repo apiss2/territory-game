@@ -15,7 +15,10 @@ fn pt_pair(p: &Pt) -> String {
 }
 
 fn seg_fields(o: Obj, s: &Seg) -> Obj {
-    o.num("x1", s.p.x.to_f64()).num("y1", s.p.y.to_f64()).num("x2", s.q.x.to_f64()).num("y2", s.q.y.to_f64())
+    o.num("x1", s.p.x.to_f64())
+        .num("y1", s.p.y.to_f64())
+        .num("x2", s.q.x.to_f64())
+        .num("y2", s.q.y.to_f64())
 }
 
 pub fn error_json(msg: &str) -> String {
@@ -37,7 +40,10 @@ fn hands_json(g: &Game) -> String {
 
 fn segments_json(g: &Game) -> String {
     arr(g.placed.iter().map(|p| {
-        seg_fields(Obj::new().int("owner", p.owner as i64), &p.seg).str("label", &p.label).int("turn", p.turn as i64).end()
+        seg_fields(Obj::new().int("owner", p.owner as i64), &p.seg)
+            .str("label", &p.label)
+            .int("turn", p.turn as i64)
+            .end()
     }))
 }
 
@@ -75,14 +81,28 @@ fn legal_json(g: &Game, player: u8) -> String {
 
 fn history_json(g: &Game) -> String {
     arr(g.history.iter().map(|a| match a {
-        Action::Play { player, cards, label, gained, .. } => Obj::new()
+        Action::Play {
+            player,
+            cards,
+            label,
+            gained,
+            ..
+        } => Obj::new()
             .str("type", "play")
             .int("player", *player as i64)
             .str("label", label)
-            .raw("cards", arr(cards.iter().map(|c| esc(&format!("{}{}", c.suit_label(), c.rank_label())))))
+            .raw(
+                "cards",
+                arr(cards
+                    .iter()
+                    .map(|c| esc(&format!("{}{}", c.suit_label(), c.rank_label())))),
+            )
             .num("gained", gained.to_f64())
             .end(),
-        Action::Pass { player } => Obj::new().str("type", "pass").int("player", *player as i64).end(),
+        Action::Pass { player } => Obj::new()
+            .str("type", "pass")
+            .int("player", *player as i64)
+            .end(),
     }))
 }
 
@@ -120,8 +140,14 @@ impl Session {
             .raw("hands", hands_json(g))
             .raw("segments", segments_json(g))
             .raw("claims", claims_json(g))
-            .raw("scores", arr([json::num(s0.to_f64()), json::num(s1.to_f64())]))
-            .raw("scoresExact", arr([esc(&s0.to_string()), esc(&s1.to_string())]))
+            .raw(
+                "scores",
+                arr([json::num(s0.to_f64()), json::num(s1.to_f64())]),
+            )
+            .raw(
+                "scoresExact",
+                arr([esc(&s0.to_string()), esc(&s1.to_string())]),
+            )
             .raw("legal", legal_json(g, player))
             .raw("history", history_json(g))
             .raw("winner", winner_json(g.is_over(), s0, s1))
@@ -130,8 +156,13 @@ impl Session {
 
     pub fn play(&mut self, id: usize) -> Result<(), String> {
         let moves = self.game.legal_moves();
-        let m = moves.get(id).ok_or_else(|| format!("no legal move with id {id}"))?;
-        self.game.play(&m.mv).map(|_| ()).map_err(|e| format!("{e:?}"))
+        let m = moves
+            .get(id)
+            .ok_or_else(|| format!("no legal move with id {id}"))?;
+        self.game
+            .play(&m.mv)
+            .map(|_| ())
+            .map_err(|e| format!("{e:?}"))
     }
 
     pub fn cpu(&mut self, level: u8) -> Result<(), String> {
@@ -140,7 +171,10 @@ impl Session {
         }
         let level = Level::from_u8(level).ok_or("bad level")?;
         let mv = tg_ai::choose(&self.game, level, &mut self.ai_rng).ok_or("no legal move")?;
-        self.game.play(&mv).map(|_| ()).map_err(|e| format!("{e:?}"))
+        self.game
+            .play(&mv)
+            .map(|_| ())
+            .map_err(|e| format!("{e:?}"))
     }
 
     pub fn play_json(&mut self, id: usize) -> String {

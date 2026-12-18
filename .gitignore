@@ -2,5 +2,8 @@
 node_modules/
 web/dist/
 web/pkg/
+web/coverage/
+web/reports/
+web/.stryker-tmp/
 *.log
 tests/ui/out/

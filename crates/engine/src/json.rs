@@ -104,7 +104,13 @@ mod tests {
         assert_eq!(num(-0.0), "0");
         assert_eq!(num(3.5), "3.5");
         assert_eq!(num(2.0), "2");
-        let s = Obj::default().str("a", "x").int("b", -3).num("c", 1.25).bool("d", true).bool("e", false).end();
+        let s = Obj::default()
+            .str("a", "x")
+            .int("b", -3)
+            .num("c", 1.25)
+            .bool("d", true)
+            .bool("e", false)
+            .end();
         assert_eq!(s, r#"{"a":"x","b":-3,"c":1.25,"d":true,"e":false}"#);
         assert_eq!(arr(["1".to_string(), "2".to_string()]), "[1,2]");
     }

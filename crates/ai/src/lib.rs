@@ -28,7 +28,12 @@ pub struct StrongParams {
 
 impl Default for StrongParams {
     fn default() -> Self {
-        StrongParams { candidates: 6, samples: 3, w_next: 0.5, w_opp: 0.8 }
+        StrongParams {
+            candidates: 6,
+            samples: 3,
+            w_next: 0.5,
+            w_opp: 0.8,
+        }
     }
 }
 
@@ -117,7 +122,14 @@ fn evaluate_sample(game: &Game, me: u8, m: &LegalMove, rng: &mut Rng, params: St
     v
 }
 
-fn evaluate_candidate(game: &Game, me: u8, quick: f64, m: &LegalMove, rng: &mut Rng, params: StrongParams) -> f64 {
+fn evaluate_candidate(
+    game: &Game,
+    me: u8,
+    quick: f64,
+    m: &LegalMove,
+    rng: &mut Rng,
+    params: StrongParams,
+) -> f64 {
     let mut acc = 0.0;
     for _ in 0..params.samples {
         acc += evaluate_sample(game, me, m, rng, params);
@@ -128,8 +140,11 @@ fn evaluate_candidate(game: &Game, me: u8, quick: f64, m: &LegalMove, rng: &mut 
 
 pub fn choose_strong(game: &Game, rng: &mut Rng, params: StrongParams) -> Option<Move> {
     let me = game.current();
-    let mut cands: Vec<(f64, LegalMove)> =
-        game.legal_lines().into_iter().map(|m| (quick_score(game, me, &m) + rng.unit() * 0.01, m)).collect();
+    let mut cands: Vec<(f64, LegalMove)> = game
+        .legal_lines()
+        .into_iter()
+        .map(|m| (quick_score(game, me, &m) + rng.unit() * 0.01, m))
+        .collect();
     if cands.is_empty() {
         return None;
     }

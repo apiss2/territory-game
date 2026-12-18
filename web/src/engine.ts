@@ -39,8 +39,7 @@ export interface LegalMove {
 }
 
 export type HistoryEntry =
-  | { type: "play"; player: 0 | 1; label: string; cards: string[]; gained: number }
-  | { type: "pass"; player: 0 | 1 };
+  { type: "play"; player: 0 | 1; label: string; cards: string[]; gained: number } | { type: "pass"; player: 0 | 1 };
 
 export interface State {
   rules: { turns: number };

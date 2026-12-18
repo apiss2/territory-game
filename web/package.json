@@ -3,9 +3,20 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc -p ."
+    "build": "tsc -p .",
+    "format": "prettier --write --ignore-path ../.prettierignore ..",
+    "format:check": "prettier --check --ignore-path ../.prettierignore ..",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:mutation": "stryker run"
   },
   "devDependencies": {
-    "typescript": "^5.6.0"
+    "@stryker-mutator/core": "^8.7.0",
+    "@stryker-mutator/vitest-runner": "^8.7.0",
+    "@vitest/coverage-v8": "^2.1.8",
+    "jsdom": "^25.0.1",
+    "prettier": "^3.4.2",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.8"
   }
 }

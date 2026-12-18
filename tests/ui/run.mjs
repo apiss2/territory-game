@@ -13,7 +13,13 @@ const webDir = path.join(root, "web");
 const outDir = path.join(root, "tests/ui/out");
 fs.mkdirSync(outDir, { recursive: true });
 
-const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".map": "application/json", ".wasm": "application/wasm" };
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".map": "application/json",
+  ".wasm": "application/wasm",
+};
 
 const server = http.createServer((req, res) => {
   const p = decodeURIComponent(new URL(req.url, "http://x").pathname);
@@ -43,7 +49,11 @@ child.stdout.on("data", (d) => {
 let chain = Promise.resolve();
 const bridge = (cmd) => {
   const p = chain.then(
-    () => new Promise((resolve) => { waiters.push(resolve); child.stdin.write(cmd + "\n"); }),
+    () =>
+      new Promise((resolve) => {
+        waiters.push(resolve);
+        child.stdin.write(cmd + "\n");
+      }),
   );
   chain = p.catch(() => {});
   return p;
@@ -54,7 +64,9 @@ const browser = await chromium.launch();
 let exitCode = 0;
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  page.on("console", (m) => { if (m.type() === "error") errors.push(`console: ${m.text()}`); });
+  page.on("console", (m) => {
+    if (m.type() === "error") errors.push(`console: ${m.text()}`);
+  });
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
   await page.exposeFunction("__tgBridge", (cmd) => bridge(cmd));
   await page.goto(`http://127.0.0.1:${port}/index.html?engine=bridge`);
@@ -72,7 +84,9 @@ try {
     const st = await page.evaluate(() => window.__tgState);
     if (st.over) break;
     if (st.current !== 0) {
-      await page.waitForFunction(() => window.__tgState.over || window.__tgState.current === 0, null, { timeout: 15000 });
+      await page.waitForFunction(() => window.__tgState.over || window.__tgState.current === 0, null, {
+        timeout: 15000,
+      });
       continue;
     }
     if (st.legal.length === 0) throw new Error("人間の手番なのに合法手がありません");
@@ -82,7 +96,10 @@ try {
     await page.click(`#hand .card[data-idx="${m.i}"]`);
     await page.click(`#hand .card[data-idx="${m.j}"]`);
     await page.check(`input[name=form][value="${m.form}"]`);
-    for (const [key, sign, card] of [["sa", m.sa, hand[m.i]], ["sb", m.sb, hand[m.j]]]) {
+    for (const [key, sign, card] of [
+      ["sa", m.sa, hand[m.i]],
+      ["sb", m.sb, hand[m.j]],
+    ]) {
       if (card.value === 0) continue;
       const cur = await page.getAttribute(`#${key}-toggle`, "data-sign");
       if (Number(cur) !== sign) await page.click(`#${key}-toggle`);
@@ -93,14 +110,19 @@ try {
     if (m.gain > 0 && !info.includes("獲得見込み")) throw new Error(`獲得見込みが表示されません: ${info}`);
     if (await page.isDisabled("#play-btn")) throw new Error("「この線を引く」が無効のままです");
 
-    if (moves === 3 && !midShot) { await shot("02-preview.png"); midShot = true; }
+    if (moves === 3 && !midShot) {
+      await shot("02-preview.png");
+      midShot = true;
+    }
 
     const turn0 = st.turn;
     await page.click("#play-btn");
     await page.waitForFunction((t) => window.__tgState.turn > t || window.__tgState.over, turn0);
     moves++;
     if (moves === 4) {
-      await page.waitForFunction(() => window.__tgState.over || window.__tgState.current === 0, null, { timeout: 15000 });
+      await page.waitForFunction(() => window.__tgState.over || window.__tgState.current === 0, null, {
+        timeout: 15000,
+      });
       await shot("03-midgame.png");
     }
   }
@@ -108,7 +130,9 @@ try {
   const fin = await page.evaluate(() => window.__tgState);
   const resultText = (await page.textContent("#result")).trim();
   await shot("04-final.png");
-  console.log(`自分の着手数: ${moves}, 終了ターン: ${fin.turn}, スコア: ${fin.scores.join(" - ")}, winner=${fin.winner}`);
+  console.log(
+    `自分の着手数: ${moves}, 終了ターン: ${fin.turn}, スコア: ${fin.scores.join(" - ")}, winner=${fin.winner}`,
+  );
   console.log(`勝敗表示: ${resultText}`);
   if (!/あなたの勝ち|CPU の勝ち|引き分け/.test(resultText)) throw new Error("勝敗表示がありません");
   const expected = fin.winner === 0 ? "あなたの勝ち" : fin.winner === 1 ? "CPU の勝ち" : "引き分け";

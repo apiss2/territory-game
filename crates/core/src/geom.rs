@@ -14,11 +14,17 @@ impl Pt {
     }
 
     pub fn int(x: i64, y: i64) -> Pt {
-        Pt { x: Q::int(x), y: Q::int(y) }
+        Pt {
+            x: Q::int(x),
+            y: Q::int(y),
+        }
     }
 
     pub fn mid(a: &Pt, b: &Pt) -> Pt {
-        Pt { x: Q::mid(a.x, b.x), y: Q::mid(a.y, b.y) }
+        Pt {
+            x: Q::mid(a.x, b.x),
+            y: Q::mid(a.y, b.y),
+        }
     }
 }
 
@@ -66,14 +72,23 @@ impl Line {
         }
         let x = self.c as i128 * o.b as i128 - o.c as i128 * self.b as i128;
         let y = self.a as i128 * o.c as i128 - o.a as i128 * self.c as i128;
-        Some(Pt { x: Q::new(x, det), y: Q::new(y, det) })
+        Some(Pt {
+            x: Q::new(x, det),
+            y: Q::new(y, det),
+        })
     }
 
     fn anchor(&self) -> Pt {
         if self.b != 0 {
-            Pt { x: Q::ZERO, y: Q::new(self.c as i128, self.b as i128) }
+            Pt {
+                x: Q::ZERO,
+                y: Q::new(self.c as i128, self.b as i128),
+            }
         } else {
-            Pt { x: Q::new(self.c as i128, self.a as i128), y: Q::ZERO }
+            Pt {
+                x: Q::new(self.c as i128, self.a as i128),
+                y: Q::ZERO,
+            }
         }
     }
 }
@@ -86,7 +101,12 @@ pub struct Rect {
     pub y1: i64,
 }
 
-pub const BOARD: Rect = Rect { x0: -HALF, x1: HALF, y0: -HALF, y1: HALF };
+pub const BOARD: Rect = Rect {
+    x0: -HALF,
+    x1: HALF,
+    y0: -HALF,
+    y1: HALF,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Seg {
@@ -129,10 +149,17 @@ impl Seg {
         if tmin >= tmax {
             return None;
         }
-        let a = Pt { x: p0.x + dx * tmin, y: p0.y + dy * tmin };
-        let b = Pt { x: p0.x + dx * tmax, y: p0.y + dy * tmax };
+        let a = Pt {
+            x: p0.x + dx * tmin,
+            y: p0.y + dy * tmin,
+        };
+        let b = Pt {
+            x: p0.x + dx * tmax,
+            y: p0.y + dy * tmax,
+        };
         let m = Pt::mid(&a, &b);
-        let inside = Q::int(r.x0) < m.x && m.x < Q::int(r.x1) && Q::int(r.y0) < m.y && m.y < Q::int(r.y1);
+        let inside =
+            Q::int(r.x0) < m.x && m.x < Q::int(r.x1) && Q::int(r.y0) < m.y && m.y < Q::int(r.y1);
         if !inside {
             return None;
         }
@@ -141,7 +168,11 @@ impl Seg {
     }
 
     pub fn covers(&self, pt: &Pt) -> bool {
-        let (ylo, yhi) = if self.p.y < self.q.y { (self.p.y, self.q.y) } else { (self.q.y, self.p.y) };
+        let (ylo, yhi) = if self.p.y < self.q.y {
+            (self.p.y, self.q.y)
+        } else {
+            (self.q.y, self.p.y)
+        };
         self.p.x <= pt.x && pt.x <= self.q.x && ylo <= pt.y && pt.y <= yhi
     }
 
@@ -187,7 +218,11 @@ mod tests {
         let a = Seg::clip(Line::new(1, -1, 0).unwrap(), BOARD).unwrap();
         let b = Seg::clip(Line::new(1, 1, 3).unwrap(), BOARD).unwrap();
         assert_eq!(a.intersect(&b), Some(Pt::new(Q::new(3, 2), Q::new(3, 2))));
-        let short = Seg { line: Line::new(1, 1, 3).unwrap(), p: Pt::int(0, 3), q: Pt::int(1, 2) };
+        let short = Seg {
+            line: Line::new(1, 1, 3).unwrap(),
+            p: Pt::int(0, 3),
+            q: Pt::int(1, 2),
+        };
         assert!(a.intersect(&short).is_none());
         let parallel = Seg::clip(Line::new(1, -1, 2).unwrap(), BOARD).unwrap();
         assert!(a.intersect(&parallel).is_none());

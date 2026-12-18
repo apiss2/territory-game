@@ -58,7 +58,10 @@ impl Q {
     }
 
     pub fn abs(&self) -> Q {
-        Q { n: self.n.abs(), d: self.d }
+        Q {
+            n: self.n.abs(),
+            d: self.d,
+        }
     }
 
     pub fn to_f64(&self) -> f64 {
@@ -103,7 +106,10 @@ impl Sub for Q {
 impl Neg for Q {
     type Output = Q;
     fn neg(self) -> Q {
-        Q { n: -self.n, d: self.d }
+        Q {
+            n: -self.n,
+            d: self.d,
+        }
     }
 }
 

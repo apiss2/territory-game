@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use crate::arrangement::{bounded_faces, split_points, Face};
 use crate::cards::{shuffled_deck, Card};
-use crate::geom::{Pt, Line, Seg, BOARD};
+use crate::geom::{Line, Pt, Seg, BOARD};
 use crate::rational::Q;
 use crate::rng::Rng;
 
@@ -14,7 +14,10 @@ pub struct Rules {
 
 impl Default for Rules {
     fn default() -> Self {
-        Rules { turns: 16, hand_size: 6 }
+        Rules {
+            turns: 16,
+            hand_size: 6,
+        }
     }
 }
 
@@ -120,8 +123,16 @@ pub struct Claim {
 
 #[derive(Clone, Debug)]
 pub enum Action {
-    Play { player: u8, mv: Move, cards: [Card; 2], label: String, gained: Q },
-    Pass { player: u8 },
+    Play {
+        player: u8,
+        mv: Move,
+        cards: [Card; 2],
+        label: String,
+        gained: Q,
+    },
+    Pass {
+        player: u8,
+    },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -177,7 +188,16 @@ impl Game {
                 h.push(deck.pop().unwrap());
             }
         }
-        let mut g = Game { rules, deck, hands, first: first & 1, turn: 0, placed: Vec::new(), claims: Vec::new(), history: Vec::new() };
+        let mut g = Game {
+            rules,
+            deck,
+            hands,
+            first: first & 1,
+            turn: 0,
+            placed: Vec::new(),
+            claims: Vec::new(),
+            history: Vec::new(),
+        };
         g.skip_forced_passes();
         g
     }
@@ -191,7 +211,10 @@ impl Game {
     }
 
     pub fn score(&self, player: u8) -> Q {
-        self.claims.iter().filter(|c| c.owner == player).fold(Q::ZERO, |a, c| a + c.face.area)
+        self.claims
+            .iter()
+            .filter(|c| c.owner == player)
+            .fold(Q::ZERO, |a, c| a + c.face.area)
     }
 
     pub fn move_segment(&self, player: u8, mv: &Move) -> Result<Seg, PlayError> {
@@ -203,7 +226,8 @@ impl Game {
         if i == j || i >= hand.len() || j >= hand.len() {
             return Err(PlayError::BadCardIndex);
         }
-        let line = make_line(hand[i].value(), hand[j].value(), mv.form, mv.sa, mv.sb).ok_or(PlayError::NoSuchLine)?;
+        let line = make_line(hand[i].value(), hand[j].value(), mv.form, mv.sa, mv.sb)
+            .ok_or(PlayError::NoSuchLine)?;
         let seg = Seg::clip(line, BOARD).ok_or(PlayError::OutOfArea)?;
         if self.placed.iter().any(|p| p.seg.line == line) {
             return Err(PlayError::DuplicateLine);
@@ -213,7 +237,13 @@ impl Game {
 
     pub fn move_label(&self, player: u8, mv: &Move) -> String {
         let hand = &self.hands[player as usize];
-        line_label(hand[mv.i as usize].value(), hand[mv.j as usize].value(), mv.form, mv.sa, mv.sb)
+        line_label(
+            hand[mv.i as usize].value(),
+            hand[mv.j as usize].value(),
+            mv.form,
+            mv.sa,
+            mv.sb,
+        )
     }
 
     fn collect_pair_moves(
@@ -258,11 +288,19 @@ impl Game {
 
     pub fn legal_lines(&self) -> Vec<LegalMove> {
         let mut seen: BTreeSet<Line> = BTreeSet::new();
-        self.legal_moves().into_iter().filter(|m| seen.insert(m.seg.line)).collect()
+        self.legal_moves()
+            .into_iter()
+            .filter(|m| seen.insert(m.seg.line))
+            .collect()
     }
 
     pub fn new_claims_with(&self, player: u8, seg: &Seg) -> Vec<Face> {
-        let mut own: Vec<Seg> = self.placed.iter().filter(|p| p.owner == player).map(|p| p.seg).collect();
+        let mut own: Vec<Seg> = self
+            .placed
+            .iter()
+            .filter(|p| p.owner == player)
+            .map(|p| p.seg)
+            .collect();
         if own.iter().filter(|s| s.intersect(seg).is_some()).count() < 2 {
             return Vec::new();
         }
@@ -287,7 +325,9 @@ impl Game {
     }
 
     pub fn gain_with(&self, player: u8, seg: &Seg) -> Q {
-        self.new_claims_with(player, seg).iter().fold(Q::ZERO, |a, f| a + f.area)
+        self.new_claims_with(player, seg)
+            .iter()
+            .fold(Q::ZERO, |a, f| a + f.area)
     }
 
     pub fn play(&mut self, mv: &Move) -> Result<Q, PlayError> {
@@ -297,9 +337,18 @@ impl Game {
         let faces = self.new_claims_with(player, &seg);
         let gained = faces.iter().fold(Q::ZERO, |a, f| a + f.area);
         for face in faces {
-            self.claims.push(Claim { owner: player, face, turn: self.turn });
+            self.claims.push(Claim {
+                owner: player,
+                face,
+                turn: self.turn,
+            });
         }
-        self.placed.push(Placed { owner: player, seg, label: label.clone(), turn: self.turn });
+        self.placed.push(Placed {
+            owner: player,
+            seg,
+            label: label.clone(),
+            turn: self.turn,
+        });
 
         let hand = &mut self.hands[player as usize];
         let (i, j) = (mv.i as usize, mv.j as usize);
@@ -311,7 +360,13 @@ impl Game {
                 hand.push(c);
             }
         }
-        self.history.push(Action::Play { player, mv: *mv, cards, label, gained });
+        self.history.push(Action::Play {
+            player,
+            mv: *mv,
+            cards,
+            label,
+            gained,
+        });
         self.turn += 1;
         self.skip_forced_passes();
         Ok(gained)
@@ -319,7 +374,9 @@ impl Game {
 
     fn skip_forced_passes(&mut self) {
         while !self.is_over() && self.legal_moves().is_empty() {
-            self.history.push(Action::Pass { player: self.current() });
+            self.history.push(Action::Pass {
+                player: self.current(),
+            });
             self.turn += 1;
         }
     }
@@ -378,7 +435,13 @@ mod tests {
     #[test]
     fn opening_uses_full_board() {
         let mut g = fixed(&[1, 2, 3, 4, 5, 6], &[1, 2, 3, 4, 5, 6], Rules::default());
-        let mv = Move { i: 0, j: 2, form: Form::Normal, sa: -1, sb: 1 };
+        let mv = Move {
+            i: 0,
+            j: 2,
+            form: Form::Normal,
+            sa: -1,
+            sb: 1,
+        };
         assert_eq!(g.play(&mv), Ok(Q::ZERO));
         assert_eq!(g.placed[0].seg.p, Pt::int(-7, 10));
         assert_eq!(g.placed[0].seg.q, Pt::int(10, -7));
@@ -391,17 +454,41 @@ mod tests {
         let mut g = fixed(&[1, 12, 3, 4, 5, 6], &[1, 13, 3, 4, 5, 6], Rules::default());
         g.turn = 1;
         g.first = 1;
-        g.play(&Move { i: 0, j: 1, form: Form::Normal, sa: 1, sb: 1 }).unwrap();
-        let r = g.play(&Move { i: 0, j: 1, form: Form::Swapped, sa: 1, sb: 1 });
+        g.play(&Move {
+            i: 0,
+            j: 1,
+            form: Form::Normal,
+            sa: 1,
+            sb: 1,
+        })
+        .unwrap();
+        let r = g.play(&Move {
+            i: 0,
+            j: 1,
+            form: Form::Swapped,
+            sa: 1,
+            sb: 1,
+        });
         assert_eq!(r, Err(PlayError::DuplicateLine));
     }
 
     #[test]
     fn claim_triangle_and_blocking() {
-        let mut g = fixed(&[12, 13, 12, 13, 1, 4], &[10, 10, 10, 10, 10, 10], Rules::default());
+        let mut g = fixed(
+            &[12, 13, 12, 13, 1, 4],
+            &[10, 10, 10, 10, 10, 10],
+            Rules::default(),
+        );
         g.turn = 2;
         g.rules.turns = 16;
-        g.play(&Move { i: 0, j: 1, form: Form::Normal, sa: 1, sb: 1 }).unwrap();
+        g.play(&Move {
+            i: 0,
+            j: 1,
+            form: Form::Normal,
+            sa: 1,
+            sb: 1,
+        })
+        .unwrap();
         let p1 = Game::find_move(&g, |l| l == Line::new(10, -1, -10).unwrap());
         g.play(&p1).unwrap();
         let x0 = Game::find_move(&g, |l| l == Line::new(1, 0, 0).unwrap());
@@ -416,35 +503,73 @@ mod tests {
 
     #[test]
     fn blocked_by_opponent_line() {
-        let mut g = fixed(&[12, 13, 12, 13, 1, 4], &[1, 1, 1, 1, 1, 1], Rules::default());
+        let mut g = fixed(
+            &[12, 13, 12, 13, 1, 4],
+            &[1, 1, 1, 1, 1, 1],
+            Rules::default(),
+        );
         g.turn = 2;
-        g.play(&Game::find_move(&g, |l| l == Line::new(0, 1, 0).unwrap())).unwrap();
-        g.play(&Game::find_move(&g, |l| l == Line::new(1, -1, -1).unwrap())).unwrap();
-        g.play(&Game::find_move(&g, |l| l == Line::new(1, 0, 0).unwrap())).unwrap();
-        g.play(&Game::find_move(&g, |l| l == Line::new(1, -1, 1).unwrap())).unwrap();
-        let gained = g.play(&Game::find_move(&g, |l| l == Line::new(1, 1, 4).unwrap())).unwrap();
+        g.play(&Game::find_move(&g, |l| l == Line::new(0, 1, 0).unwrap()))
+            .unwrap();
+        g.play(&Game::find_move(&g, |l| l == Line::new(1, -1, -1).unwrap()))
+            .unwrap();
+        g.play(&Game::find_move(&g, |l| l == Line::new(1, 0, 0).unwrap()))
+            .unwrap();
+        g.play(&Game::find_move(&g, |l| l == Line::new(1, -1, 1).unwrap()))
+            .unwrap();
+        let gained = g
+            .play(&Game::find_move(&g, |l| l == Line::new(1, 1, 4).unwrap()))
+            .unwrap();
         assert_eq!(gained, Q::ZERO);
     }
 
     #[test]
     fn claim_is_immediate_and_not_double_counted() {
-        let mut g = fixed(&[12, 13, 12, 13, 1, 4], &[1, 1, 10, 10, 10, 10], Rules::default());
+        let mut g = fixed(
+            &[12, 13, 12, 13, 1, 4],
+            &[1, 1, 10, 10, 10, 10],
+            Rules::default(),
+        );
         g.deck = vec![c(1); 20];
         g.turn = 0;
-        assert_eq!(g.play(&Game::find_move(&g, |l| l == Line::new(0, 1, 0).unwrap())).unwrap(), Q::ZERO);
+        assert_eq!(
+            g.play(&Game::find_move(&g, |l| l == Line::new(0, 1, 0).unwrap()))
+                .unwrap(),
+            Q::ZERO
+        );
         g.hands[1] = vec![c(10), c(10), c(10), c(10), c(10), c(10)];
-        assert_eq!(g.play(&Game::find_move(&g, |l| l == Line::new(10, -1, -10).unwrap())).unwrap(), Q::ZERO);
-        assert_eq!(g.play(&Game::find_move(&g, |l| l == Line::new(1, 0, 0).unwrap())).unwrap(), Q::ZERO);
+        assert_eq!(
+            g.play(&Game::find_move(&g, |l| l == Line::new(10, -1, -10).unwrap()))
+                .unwrap(),
+            Q::ZERO
+        );
+        assert_eq!(
+            g.play(&Game::find_move(&g, |l| l == Line::new(1, 0, 0).unwrap()))
+                .unwrap(),
+            Q::ZERO
+        );
         g.hands[1] = vec![c(10), c(10), c(10), c(10), c(10), c(10)];
-        assert_eq!(g.play(&Game::find_move(&g, |l| l == Line::new(10, 1, -10).unwrap())).unwrap(), Q::ZERO);
-        let gained = g.play(&Game::find_move(&g, |l| l == Line::new(1, 1, 4).unwrap())).unwrap();
+        assert_eq!(
+            g.play(&Game::find_move(&g, |l| l == Line::new(10, 1, -10).unwrap()))
+                .unwrap(),
+            Q::ZERO
+        );
+        let gained = g
+            .play(&Game::find_move(&g, |l| l == Line::new(1, 1, 4).unwrap()))
+            .unwrap();
         assert_eq!(gained, Q::int(8));
         assert_eq!(g.score(0), Q::int(8));
         g.hands[1] = vec![c(1), c(1), c(10), c(10), c(10), c(10)];
-        assert_eq!(g.play(&Game::find_move(&g, |l| l == Line::new(1, -1, -1).unwrap())).unwrap(), Q::ZERO);
+        assert_eq!(
+            g.play(&Game::find_move(&g, |l| l == Line::new(1, -1, -1).unwrap()))
+                .unwrap(),
+            Q::ZERO
+        );
         assert_eq!(g.score(0), Q::int(8));
         g.hands[0] = vec![c(1), c(12), c(10), c(10), c(10), c(10)];
-        let gained2 = g.play(&Game::find_move(&g, |l| l == Line::new(1, -1, 0).unwrap())).unwrap();
+        let gained2 = g
+            .play(&Game::find_move(&g, |l| l == Line::new(1, -1, 0).unwrap()))
+            .unwrap();
         assert_eq!(gained2, Q::ZERO);
         assert_eq!(g.score(0), Q::int(8));
     }
@@ -468,47 +593,119 @@ mod tests {
     #[test]
     fn play_error_variants() {
         let mut g = fixed(&[12, 5, 1, 2, 3, 4], &[1, 2, 3, 4, 5, 6], Rules::default());
-        assert_eq!(g.play(&Move { i: 0, j: 0, form: Form::Normal, sa: 1, sb: 1 }), Err(PlayError::BadCardIndex));
-        assert_eq!(g.play(&Move { i: 0, j: 6, form: Form::Normal, sa: 1, sb: 1 }), Err(PlayError::BadCardIndex));
-        assert_eq!(g.play(&Move { i: 0, j: 1, form: Form::Reciprocal, sa: 1, sb: 1 }), Err(PlayError::NoSuchLine));
+        assert_eq!(
+            g.play(&Move {
+                i: 0,
+                j: 0,
+                form: Form::Normal,
+                sa: 1,
+                sb: 1
+            }),
+            Err(PlayError::BadCardIndex)
+        );
+        assert_eq!(
+            g.play(&Move {
+                i: 0,
+                j: 6,
+                form: Form::Normal,
+                sa: 1,
+                sb: 1
+            }),
+            Err(PlayError::BadCardIndex)
+        );
+        assert_eq!(
+            g.play(&Move {
+                i: 0,
+                j: 1,
+                form: Form::Reciprocal,
+                sa: 1,
+                sb: 1
+            }),
+            Err(PlayError::NoSuchLine)
+        );
         let mut g_out = fixed(&[12, 10, 1, 2, 3, 4], &[1, 2, 3, 4, 5, 6], Rules::default());
-        assert_eq!(g_out.play(&Move { i: 0, j: 1, form: Form::Normal, sa: 1, sb: 1 }), Err(PlayError::OutOfArea));
+        assert_eq!(
+            g_out.play(&Move {
+                i: 0,
+                j: 1,
+                form: Form::Normal,
+                sa: 1,
+                sb: 1
+            }),
+            Err(PlayError::OutOfArea)
+        );
         g.rules.turns = 0;
-        assert_eq!(g.play(&Move { i: 2, j: 3, form: Form::Normal, sa: 1, sb: 1 }), Err(PlayError::GameOver));
+        assert_eq!(
+            g.play(&Move {
+                i: 2,
+                j: 3,
+                form: Form::Normal,
+                sa: 1,
+                sb: 1
+            }),
+            Err(PlayError::GameOver)
+        );
         assert!(g.legal_moves().is_empty());
     }
 
     #[test]
     fn edge_and_vertex_contact_does_not_block() {
-        let mut g = fixed(&[12, 13, 12, 13, 1, 4], &[4, 12, 10, 10, 10, 10], Rules::default());
+        let mut g = fixed(
+            &[12, 13, 12, 13, 1, 4],
+            &[4, 12, 10, 10, 10, 10],
+            Rules::default(),
+        );
         g.turn = 2;
-        g.play(&Game::find_move(&g, |l| l == Line::new(0, 1, 0).unwrap())).unwrap();
-        g.play(&Game::find_move(&g, |l| l == Line::new(1, 0, 4).unwrap())).unwrap();
-        g.play(&Game::find_move(&g, |l| l == Line::new(1, 0, 0).unwrap())).unwrap();
+        g.play(&Game::find_move(&g, |l| l == Line::new(0, 1, 0).unwrap()))
+            .unwrap();
+        g.play(&Game::find_move(&g, |l| l == Line::new(1, 0, 4).unwrap()))
+            .unwrap();
+        g.play(&Game::find_move(&g, |l| l == Line::new(1, 0, 0).unwrap()))
+            .unwrap();
         g.hands[1] = vec![c(10), c(10), c(10), c(10), c(10), c(10)];
-        g.play(&Game::find_move(&g, |l| l == Line::new(10, 1, -10).unwrap())).unwrap();
-        let gained = g.play(&Game::find_move(&g, |l| l == Line::new(1, 1, 4).unwrap())).unwrap();
+        g.play(&Game::find_move(&g, |l| {
+            l == Line::new(10, 1, -10).unwrap()
+        }))
+        .unwrap();
+        let gained = g
+            .play(&Game::find_move(&g, |l| l == Line::new(1, 1, 4).unwrap()))
+            .unwrap();
         assert_eq!(gained, Q::int(8));
     }
 
     #[test]
     fn board_edges_never_close_region() {
         let mut g = fixed(&[12, 13, 1, 2, 3, 4], &[1, 2, 3, 4, 5, 6], Rules::default());
-        let gained = g.play(&Game::find_move(&g, |l| l == Line::new(0, 1, 0).unwrap())).unwrap();
+        let gained = g
+            .play(&Game::find_move(&g, |l| l == Line::new(0, 1, 0).unwrap()))
+            .unwrap();
         assert_eq!(gained, Q::ZERO);
     }
 
     #[test]
     fn forced_pass_when_no_legal_moves() {
         let mut g = Game {
-            rules: Rules { turns: 3, hand_size: 2 },
+            rules: Rules {
+                turns: 3,
+                hand_size: 2,
+            },
             deck: Vec::new(),
             hands: [vec![c(12), c(13)], vec![c(12), c(13)]],
             first: 0,
             turn: 0,
             placed: vec![
-                Placed { owner: 0, seg: Seg::clip(Line::new(0, 1, 0).unwrap(), BOARD).unwrap(), label: "y = 0".into(), turn: 0 },
-                Placed { owner: 1, seg: Seg::clip(Line::new(1, 0, 0).unwrap(), BOARD).unwrap(), label: "x = 0".into(), turn: 1 },
+                Placed {
+                    owner: 0,
+                    seg: Seg::clip(Line::new(0, 1, 0).unwrap(), BOARD).unwrap(),
+                    label: "y = 0".into(),
+                    turn: 0,
+                },
+                Placed {
+                    owner: 1,
+                    seg: Seg::clip(Line::new(1, 0, 0).unwrap(), BOARD).unwrap(),
+                    label: "x = 0".into(),
+                    turn: 1,
+                },
             ],
             claims: Vec::new(),
             history: Vec::new(),
@@ -533,7 +730,11 @@ mod tests {
 
     impl Game {
         fn find_move(g: &Game, pred: impl Fn(Line) -> bool) -> Move {
-            g.legal_moves().into_iter().find(|m| pred(m.seg.line)).expect("move not found").mv
+            g.legal_moves()
+                .into_iter()
+                .find(|m| pred(m.seg.line))
+                .expect("move not found")
+                .mv
         }
     }
 }

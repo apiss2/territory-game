@@ -1,0 +1,9 @@
+target/
+web/dist/
+web/pkg/
+web/coverage/
+web/reports/
+web/.stryker-tmp/
+**/node_modules/
+web/package-lock.json
+tests/ui/out/

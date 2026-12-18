@@ -16,7 +16,10 @@ fn handle_bridge_command(session: &mut Option<Session>, line: &str) -> Option<St
             }
             _ => error_json("usage: new <seed> <first>"),
         },
-        Some("state") => session.as_ref().map(|s| s.state_json()).unwrap_or_else(|| error_json("no game")),
+        Some("state") => session
+            .as_ref()
+            .map(|s| s.state_json())
+            .unwrap_or_else(|| error_json("no game")),
         Some("play") => match (session.as_mut(), num(1)) {
             (Some(s), Some(id)) => s.play_json(id as usize),
             _ => error_json("usage: play <id>"),
@@ -60,7 +63,12 @@ fn run_selfplay_game(g: u64, levels: [u8; 2]) -> ([f64; 2], u128, u128, u32) {
         total_ms += ms;
         cpu_moves += 1;
     }
-    ([s.game.score(0).to_f64(), s.game.score(1).to_f64()], total_ms, max_ms, cpu_moves)
+    (
+        [s.game.score(0).to_f64(), s.game.score(1).to_f64()],
+        total_ms,
+        max_ms,
+        cpu_moves,
+    )
 }
 
 fn selfplay(games: u64, a: u8, b: u8) {
@@ -115,15 +123,33 @@ mod tests {
     #[test]
     fn bridge_command_lifecycle() {
         let mut s = None;
-        assert!(handle_bridge_command(&mut s, "state").unwrap().contains("\"error\":"));
-        assert!(handle_bridge_command(&mut s, "new 1").unwrap().contains("\"error\":"));
-        assert!(handle_bridge_command(&mut s, "new 42 0").unwrap().contains("\"turn\":0"));
-        assert!(handle_bridge_command(&mut s, "state").unwrap().contains("\"turn\":0"));
-        assert!(handle_bridge_command(&mut s, "play 0").unwrap().contains("\"turn\":1"));
-        assert!(handle_bridge_command(&mut s, "cpu 0").unwrap().contains("\"turn\":2"));
-        assert!(handle_bridge_command(&mut s, "play").unwrap().contains("\"error\":"));
-        assert!(handle_bridge_command(&mut s, "cpu").unwrap().contains("\"error\":"));
-        assert!(handle_bridge_command(&mut s, "unknown").unwrap().contains("\"error\":"));
+        assert!(handle_bridge_command(&mut s, "state")
+            .unwrap()
+            .contains("\"error\":"));
+        assert!(handle_bridge_command(&mut s, "new 1")
+            .unwrap()
+            .contains("\"error\":"));
+        assert!(handle_bridge_command(&mut s, "new 42 0")
+            .unwrap()
+            .contains("\"turn\":0"));
+        assert!(handle_bridge_command(&mut s, "state")
+            .unwrap()
+            .contains("\"turn\":0"));
+        assert!(handle_bridge_command(&mut s, "play 0")
+            .unwrap()
+            .contains("\"turn\":1"));
+        assert!(handle_bridge_command(&mut s, "cpu 0")
+            .unwrap()
+            .contains("\"turn\":2"));
+        assert!(handle_bridge_command(&mut s, "play")
+            .unwrap()
+            .contains("\"error\":"));
+        assert!(handle_bridge_command(&mut s, "cpu")
+            .unwrap()
+            .contains("\"error\":"));
+        assert!(handle_bridge_command(&mut s, "unknown")
+            .unwrap()
+            .contains("\"error\":"));
         assert!(handle_bridge_command(&mut s, "quit").is_none());
         let (scores, _, _, moves) = run_selfplay_game(0, [0, 0]);
         assert!(moves > 0);

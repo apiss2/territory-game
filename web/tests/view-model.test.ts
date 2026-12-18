@@ -1,0 +1,166 @@
+import { describe, expect, it } from "vitest";
+import type { LegalMove, State } from "../src/engine.js";
+import {
+  COLORS,
+  CPU,
+  FORM_TEXT,
+  HUMAN,
+  LEVEL_NAMES,
+  findMove,
+  fmt,
+  freshSelection,
+  historyLine,
+  previewInfo,
+  resolveFirst,
+  resultSummary,
+  toPath,
+  toggleCardSelection,
+  turnLabel,
+} from "../src/view-model.js";
+
+function baseState(overrides: Partial<State> = {}): State {
+  return {
+    rules: { turns: 16 },
+    turn: 0,
+    current: 0,
+    first: 0,
+    over: false,
+    deckCount: 40,
+    hands: [
+      [
+        { rank: 12, label: "Q", suit: "♠", value: 0 },
+        { rank: 2, label: "2", suit: "♥", value: 2 },
+        { rank: 3, label: "3", suit: "♦", value: 3 },
+      ],
+      [],
+    ],
+    segments: [],
+    claims: [],
+    scores: [0, 0],
+    scoresExact: ["0", "0"],
+    legal: [
+      { id: 9, i: 2, j: 1, form: 0, sa: 1, sb: 1, label: "y = 3x + 2", x1: -4, y1: -10, x2: 2.6, y2: 10, gain: 0 },
+      { id: 8, i: 0, j: 2, form: 0, sa: 1, sb: 1, label: "y = 3", x1: -10, y1: 3, x2: 10, y2: 3, gain: 0 },
+      { id: 0, i: 0, j: 1, form: 0, sa: 1, sb: 1, label: "y = 2", x1: -10, y1: 2, x2: 10, y2: 2, gain: 0 },
+      { id: 1, i: 1, j: 2, form: 2, sa: -1, sb: 1, label: "x = -2y + 3", x1: -10, y1: 6.5, x2: 10, y2: -3.5, gain: 4 },
+    ],
+    history: [],
+    winner: null,
+    ...overrides,
+  };
+}
+
+describe("view-model", () => {
+  it("exposes constants and freshSelection", () => {
+    expect(LEVEL_NAMES).toEqual(["弱い", "普通", "強い"]);
+    expect(FORM_TEXT).toHaveLength(3);
+    expect(COLORS).toEqual(["#2f6fb5", "#c4473f"]);
+    expect(freshSelection()).toEqual({ cards: [], form: 0, sa: 1, sb: 1 });
+  });
+
+  it("toggles card selection up to 2 cards and replaces second", () => {
+    expect(toggleCardSelection([], 0)).toEqual([0]);
+    expect(toggleCardSelection([0], 0)).toEqual([]);
+    expect(toggleCardSelection([0], 1)).toEqual([0, 1]);
+    expect(toggleCardSelection([0, 1], 2)).toEqual([0, 2]);
+  });
+
+  it("formats numbers and svg paths", () => {
+    expect(fmt(0)).toBe("0");
+    expect(fmt(-0.001)).toBe("0");
+    expect(fmt(3.5)).toBe("3.5");
+    expect(fmt(8)).toBe("8");
+    expect(
+      toPath([
+        [0, 0],
+        [4, 0],
+        [0, 4],
+      ]),
+    ).toBe("M0 0 L4 0 L0 -4 Z");
+  });
+
+  it("finds move ignoring sign when card value is 0", () => {
+    const st = baseState();
+    expect(findMove(st, { cards: [0], form: 0, sa: 1, sb: 1 })).toBeNull();
+    expect(findMove(st, { cards: [0, 1], form: 0, sa: -1, sb: 1 })?.id).toBe(0);
+    expect(findMove(st, { cards: [1, 0], form: 0, sa: 1, sb: -1 })).toBeNull();
+    expect(
+      findMove(
+        baseState({
+          hands: [
+            [
+              { rank: 2, label: "2", suit: "♠", value: 2 },
+              { rank: 12, label: "Q", suit: "♠", value: 0 },
+            ],
+            [],
+          ],
+          legal: [
+            { id: 5, i: 0, j: 1, form: 0, sa: 1, sb: 1, label: "y = 2x", x1: -5, y1: -10, x2: 5, y2: 10, gain: 0 },
+          ],
+        }),
+        { cards: [0, 1], form: 0, sa: 1, sb: -1 },
+      )?.id,
+    ).toBe(5);
+    expect(findMove(st, { cards: [1, 2], form: 2, sa: -1, sb: 1 })?.id).toBe(1);
+    expect(findMove(st, { cards: [1, 2], form: 2, sa: 1, sb: 1 })).toBeNull();
+    expect(findMove(st, { cards: [1, 2], form: 2, sa: -1, sb: -1 })).toBeNull();
+    expect(findMove(st, { cards: [1, 2], form: 1, sa: -1, sb: 1 })).toBeNull();
+  });
+
+  it("builds preview info, turn label, result summary, history line, and first player", () => {
+    expect(previewInfo(0, null)).toEqual({
+      text: "手札から2枚を選んでください（1枚目が a、2枚目が b）",
+      cls: "info",
+    });
+    expect(previewInfo(2, null)).toEqual({ text: "この組み合わせでは引けません", cls: "info ng" });
+    const mv0: LegalMove = {
+      id: 0,
+      i: 0,
+      j: 1,
+      form: 0,
+      sa: 1,
+      sb: 1,
+      label: "y = 2",
+      x1: 0,
+      y1: 0,
+      x2: 1,
+      y2: 1,
+      gain: 0,
+    };
+    const mv1: LegalMove = { ...mv0, gain: 4.5 };
+    expect(previewInfo(2, mv0)).toEqual({ text: "y = 2", cls: "info ok" });
+    expect(previewInfo(2, mv1)).toEqual({ text: "y = 2　獲得見込み +4.5", cls: "info ok" });
+
+    expect(turnLabel(baseState({ over: true }), false)).toBe("終局");
+    expect(turnLabel(baseState({ current: HUMAN }), false)).toBe("あなたの手番");
+    expect(turnLabel(baseState({ current: CPU }), true)).toBe("CPU が考えています…");
+    expect(turnLabel(baseState({ current: CPU }), false)).toBe("CPU の手番");
+
+    expect(resultSummary(baseState({ over: true, winner: HUMAN, scores: [10, 2] }))).toEqual({
+      text: "あなたの勝ち（10 - 2）",
+      cls: "result win",
+    });
+    expect(resultSummary(baseState({ over: true, winner: CPU, scores: [2, 10] }))).toEqual({
+      text: "CPU の勝ち（2 - 10）",
+      cls: "result lose",
+    });
+    expect(resultSummary(baseState({ over: true, winner: -1, scores: [5, 5] }))).toEqual({
+      text: "引き分け（5 - 5）",
+      cls: "result draw",
+    });
+
+    expect(historyLine({ type: "pass", player: HUMAN })).toBe("あなた: パス");
+    expect(historyLine({ type: "pass", player: CPU })).toBe("CPU: パス");
+    expect(historyLine({ type: "play", player: HUMAN, label: "y = x", cards: ["♠A", "♥Q"], gained: 0 })).toBe(
+      "あなた: y = x（♠A, ♥Q）",
+    );
+    expect(historyLine({ type: "play", player: CPU, label: "y = -x", cards: ["♦A", "♣K"], gained: 8 })).toBe(
+      "CPU: y = -x（♦A, ♣K） +8",
+    );
+
+    expect(resolveFirst("me", 0.9)).toBe(HUMAN);
+    expect(resolveFirst("cpu", 0.1)).toBe(CPU);
+    expect(resolveFirst("random", 0.49)).toBe(HUMAN);
+    expect(resolveFirst("random", 0.5)).toBe(CPU);
+  });
+});

@@ -16,7 +16,9 @@ impl Card {
     }
 
     pub fn rank_label(&self) -> &'static str {
-        ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"][(self.rank - 1) as usize]
+        [
+            "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K",
+        ][(self.rank - 1) as usize]
     }
 
     pub fn suit_label(&self) -> &'static str {

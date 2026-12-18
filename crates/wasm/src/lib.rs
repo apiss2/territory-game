@@ -8,7 +8,10 @@ struct Global {
 
 unsafe impl Sync for Global {}
 
-static G: Global = Global { session: RefCell::new(None), out: RefCell::new(Vec::new()) };
+static G: Global = Global {
+    session: RefCell::new(None),
+    out: RefCell::new(Vec::new()),
+};
 
 fn emit(s: String) -> u32 {
     let mut out = G.out.borrow_mut();
