@@ -2,10 +2,53 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BridgeEngine, WasmEngine, createEngine } from "../src/engine.js";
+import { BridgeEngine, WasmEngine, WorkerEngine, createEngine, type WorkerClientPort } from "../src/engine.js";
+import { attachWorker, type WorkerPort, type WorkerRequest, type WorkerResponse } from "../src/worker-handler.js";
 
 const wasmPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../pkg/tg_wasm.wasm");
 const wasmBytes = fs.readFileSync(wasmPath);
+
+function makeMemoryWorkerPair(): {
+  client: WorkerClientPort;
+  host: WorkerPort;
+  emitError: (msg?: string) => void;
+  sendRawResponse: (res: WorkerResponse) => void;
+} {
+  const hostListeners: Array<(ev: MessageEvent<WorkerRequest>) => void> = [];
+  const clientMsgListeners: Array<(ev: MessageEvent<WorkerResponse>) => void> = [];
+  const clientErrListeners: Array<(ev: { message?: string }) => void> = [];
+  const host: WorkerPort = {
+    addEventListener(type, listener) {
+      if (type === "message") hostListeners.push(listener);
+    },
+    postMessage(msg) {
+      queueMicrotask(() => {
+        for (const l of clientMsgListeners) l({ data: msg } as MessageEvent<WorkerResponse>);
+      });
+    },
+  };
+  const client: WorkerClientPort = {
+    addEventListener(type, listener) {
+      if (type === "message") clientMsgListeners.push(listener as (ev: MessageEvent<WorkerResponse>) => void);
+      else if (type === "error") clientErrListeners.push(listener as (ev: { message?: string }) => void);
+    },
+    postMessage(msg) {
+      queueMicrotask(() => {
+        for (const l of hostListeners) l({ data: msg } as MessageEvent<WorkerRequest>);
+      });
+    },
+  };
+  return {
+    client,
+    host,
+    emitError: (message) => {
+      for (const l of clientErrListeners) l({ message });
+    },
+    sendRawResponse: (res) => {
+      for (const l of clientMsgListeners) l({ data: res } as MessageEvent<WorkerResponse>);
+    },
+  };
+}
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -17,9 +60,8 @@ describe("engine", () => {
   it("loads real WASM and runs newGame, state, play, cpu, and error handling", async () => {
     const fetchMock = vi.fn(async () => new Response(wasmBytes, { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
-    const engine = await createEngine();
+    const engine = await WasmEngine.load();
     expect(fetchMock).toHaveBeenCalledWith("pkg/tg_wasm.wasm");
-    expect(engine).toBeInstanceOf(WasmEngine);
 
     const s0 = await engine.newGame(42, 0);
     expect(s0.turn).toBe(0);
@@ -36,6 +78,83 @@ describe("engine", () => {
     expect(s2.turn).toBe(2);
 
     await expect(engine.play(999999)).rejects.toThrow(/no legal move/);
+  });
+
+  it("runs real WASM inside WorkerEngine + attachWorker and handles errors", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(wasmBytes, { status: 200 })),
+    );
+    const pair = makeMemoryWorkerPair();
+    attachWorker(pair.host, () => WasmEngine.load());
+    const engine = new WorkerEngine(pair.client);
+
+    const s0 = await engine.newGame(42, 0);
+    expect(s0.turn).toBe(0);
+    expect((await engine.state()).turn).toBe(0);
+    expect((await engine.play(0)).turn).toBe(1);
+    expect((await engine.cpu(0)).turn).toBe(2);
+    await expect(engine.play(999999)).rejects.toThrow(/no legal move/);
+
+    pair.sendRawResponse({ id: 9999, state: s0 });
+
+    const pErr = engine.state();
+    pair.emitError("worker crashed");
+    await expect(pErr).rejects.toThrow("worker crashed");
+
+    const pErrDefault = engine.state();
+    pair.emitError();
+    await expect(pErrDefault).rejects.toThrow("Worker エラー");
+
+    const pairFail = makeMemoryWorkerPair();
+    attachWorker(pairFail.host, async () => {
+      throw "string loader error";
+    });
+    const failEngine = new WorkerEngine(pairFail.client);
+    await expect(failEngine.state()).rejects.toThrow("string loader error");
+  });
+
+  it("creates WorkerEngine by default in createEngine and boots worker entrypoint", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(wasmBytes, { status: 200 })),
+    );
+    const constructed: { url: URL; opts: WorkerOptions }[] = [];
+    class FakeWorker {
+      private readonly pair = makeMemoryWorkerPair();
+      constructor(url: URL, opts: WorkerOptions) {
+        constructed.push({ url, opts });
+        attachWorker(this.pair.host, () => WasmEngine.load());
+      }
+      addEventListener(type: string, listener: EventListener) {
+        this.pair.client.addEventListener(type as "message", listener as never);
+      }
+      postMessage(msg: WorkerRequest) {
+        this.pair.client.postMessage(msg);
+      }
+    }
+    vi.stubGlobal("Worker", FakeWorker);
+
+    const engine = await createEngine();
+    expect(engine).toBeInstanceOf(WorkerEngine);
+    expect(constructed[0].url.pathname).toMatch(/\/worker\.js$/);
+    expect(constructed[0].opts).toEqual({ type: "module" });
+    expect((await engine.newGame(1, 0)).turn).toBe(0);
+
+    const fetchMock2 = vi.fn(async () => new Response(wasmBytes, { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock2);
+    const msgListeners: Array<(ev: MessageEvent<WorkerRequest>) => void> = [];
+    const posted: WorkerResponse[] = [];
+    vi.stubGlobal("addEventListener", (t: string, l: (ev: MessageEvent<WorkerRequest>) => void) => {
+      if (t === "message") msgListeners.push(l);
+    });
+    vi.stubGlobal("postMessage", (m: WorkerResponse) => posted.push(m));
+    vi.resetModules();
+    await import("../src/worker.js");
+    msgListeners[0]({ data: { id: 1, op: "newGame", seed: 1, first: 0 } } as MessageEvent<WorkerRequest>);
+    await vi.waitFor(() => expect(posted).toHaveLength(1));
+    expect("state" in posted[0]).toBe(true);
+    expect(String(fetchMock2.mock.calls[0][0])).toMatch(/tg_wasm\.wasm$/);
   });
 
   it("throws when WASM fetch fails", async () => {

@@ -1,3 +1,5 @@
+import type { WorkerPayload, WorkerRequest, WorkerResponse } from "./worker-handler.js";
+
 export interface Card {
   rank: number;
   label: string;
@@ -117,6 +119,61 @@ export class WasmEngine implements Engine {
   }
 }
 
+export interface WorkerClientPort {
+  addEventListener(type: "message", listener: (ev: MessageEvent<WorkerResponse>) => void): void;
+  addEventListener(type: "error", listener: (ev: { message?: string }) => void): void;
+  postMessage(msg: WorkerRequest): void;
+}
+
+export class WorkerEngine implements Engine {
+  private nextId = 1;
+  private readonly pending = new Map<number, { resolve: (s: State) => void; reject: (e: Error) => void }>();
+
+  constructor(private readonly worker: WorkerClientPort) {
+    worker.addEventListener("message", (ev) => {
+      const res = ev.data;
+      const entry = this.pending.get(res.id);
+      if (!entry) return;
+      this.pending.delete(res.id);
+      if ("error" in res) entry.reject(new Error(res.error));
+      else entry.resolve(res.state);
+    });
+    worker.addEventListener("error", (ev) => {
+      const err = new Error(ev.message || "Worker エラー");
+      for (const entry of this.pending.values()) entry.reject(err);
+      this.pending.clear();
+    });
+  }
+
+  static create(): WorkerEngine {
+    return new WorkerEngine(new Worker(new URL("./worker.js", import.meta.url), { type: "module" }));
+  }
+
+  private call(req: WorkerPayload): Promise<State> {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.worker.postMessage({ ...req, id });
+    });
+  }
+
+  newGame(seed: bigint | number, first: 0 | 1): Promise<State> {
+    return this.call({ op: "newGame", seed, first });
+  }
+
+  state(): Promise<State> {
+    return this.call({ op: "state" });
+  }
+
+  play(id: number): Promise<State> {
+    return this.call({ op: "play", moveId: id });
+  }
+
+  cpu(level: 0 | 1 | 2): Promise<State> {
+    return this.call({ op: "cpu", level });
+  }
+}
+
 declare global {
   interface Window {
     __tgBridge?: (cmd: string) => Promise<string>;
@@ -151,5 +208,5 @@ export async function createEngine(): Promise<Engine> {
   if (new URLSearchParams(location.search).get("engine") === "bridge") {
     return new BridgeEngine();
   }
-  return WasmEngine.load();
+  return WorkerEngine.create();
 }
