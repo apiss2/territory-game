@@ -71,6 +71,7 @@ try {
   await page.exposeFunction("__tgBridge", (cmd) => bridge(cmd));
   await page.goto(`http://127.0.0.1:${port}/index.html?engine=bridge`);
 
+  await page.click("#settings-toggle");
   await page.selectOption("#level", "1");
   await page.selectOption("#first", "me");
   await page.click("#new-game");

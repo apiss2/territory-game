@@ -93,17 +93,28 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
   );
   const chkGuide = h("input", { id: "guide", type: "checkbox" });
   const btnNew = h("button", { id: "new-game", type: "button", class: "primary" }, "新しいゲーム");
+  const btnSettings = h(
+    "button",
+    { id: "settings-toggle", type: "button", class: "settings-toggle", "aria-expanded": "false" },
+    "設定",
+  );
+  const elSettings = h(
+    "section",
+    { id: "settings", class: "settings", hidden: "" },
+    h("label", {}, "CPU ", selLevel),
+    h("label", {}, "先攻 ", selFirst),
+    h("label", { class: "check" }, chkGuide, " 補助輪"),
+    btnNew,
+  );
+
+  function setSettingsOpen(open: boolean) {
+    elSettings.hidden = !open;
+    btnSettings.setAttribute("aria-expanded", String(open));
+  }
 
   root.replaceChildren(
-    h("header", {}, h("h1", {}, "1次関数陣取りゲーム")),
-    h(
-      "section",
-      { class: "settings" },
-      h("label", {}, "CPU ", selLevel),
-      h("label", {}, "先攻 ", selFirst),
-      h("label", { class: "check" }, chkGuide, " 補助輪"),
-      btnNew,
-    ),
+    h("header", {}, h("h1", {}, "1次関数陣取りゲーム"), btnSettings),
+    elSettings,
     h(
       "main",
       { class: "layout" },
@@ -331,6 +342,7 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
       elResult.hidden = true;
       return;
     }
+    setSettingsOpen(true);
     const res = resultSummary(st);
     elResult.hidden = false;
     elResult.textContent = res.text;
@@ -411,6 +423,7 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
   }
 
   async function startGame() {
+    setSettingsOpen(false);
     const token = ++gameToken;
     busy = true;
     cpuLevel = Number(selLevel.value) as 0 | 1 | 2;
@@ -430,6 +443,7 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
     await runCpuIfNeeded(token);
   }
 
+  btnSettings.addEventListener("click", () => setSettingsOpen(elSettings.hidden));
   btnNew.addEventListener("click", () => void startGame());
 
   return { ready: startGame() };

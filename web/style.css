@@ -19,6 +19,10 @@ body {
   line-height: 1.5;
 }
 header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   padding: 12px 20px 0;
 }
 h1 {
@@ -43,6 +47,9 @@ h2 {
   border-radius: 8px;
   max-width: calc(100% - 40px);
 }
+.settings[hidden] {
+  display: none;
+}
 .settings select {
   font: inherit;
   padding: 2px 6px;
@@ -50,6 +57,7 @@ h2 {
 button {
   font: inherit;
   cursor: pointer;
+  touch-action: manipulation;
   border: 1px solid var(--line);
   background: #fff;
   color: var(--ink);
@@ -333,7 +341,76 @@ button.primary {
   border-color: var(--cpu);
 }
 @media (max-width: 860px) {
+  header {
+    padding: 8px 12px 4px;
+  }
+  h1 {
+    font-size: 1.05rem;
+  }
+  .settings {
+    display: flex;
+    margin: 6px 12px 10px;
+    padding: 8px 12px;
+    max-width: none;
+  }
   .layout {
     grid-template-columns: 1fr;
+    gap: 10px;
+    padding: 0 12px 16px;
+  }
+  .board {
+    max-width: min(100%, 46vh);
+    margin: 0 auto;
+    padding: 4px;
+  }
+  .status {
+    margin-bottom: 8px;
+  }
+  .score {
+    padding: 6px 10px;
+  }
+  .score strong {
+    font-size: 1.25rem;
+  }
+  .panel,
+  .controls {
+    padding: 8px 10px;
+    margin-bottom: 8px;
+  }
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 4px;
+    min-height: 0;
+  }
+  .card {
+    width: 100%;
+    height: 56px;
+  }
+  .card .face {
+    font-size: 1rem;
+  }
+  .eq-builder {
+    justify-content: center;
+    gap: 4px;
+    margin-bottom: 10px;
+    font-size: 1.05rem;
+  }
+  .eq-btn {
+    min-height: 44px;
+    min-width: 44px;
+    justify-content: center;
+    padding: 6px 10px;
+  }
+  .eq-slot {
+    min-width: 38px;
+    padding: 8px;
+  }
+  .eq-actions #play-btn {
+    flex: 1;
+    min-height: 44px;
+  }
+  .history {
+    max-height: 140px;
   }
 }
