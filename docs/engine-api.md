@@ -44,7 +44,6 @@ cpu <level>
   "current": 1,           // 現在の手番のプレイヤー（0 / 1）
   "first": 0,             // 先攻のプレイヤー
   "over": false,
-  "opening": false,       // true のとき、合法手はすべて象限つき（先攻の初手）
   "deckCount": 38,
   "hands": [              // 両者の手札。CPU 側を隠すのは UI の責任
     [{ "rank": 1, "label": "A", "suit": "♠", "value": 1 }, ...],
@@ -64,7 +63,6 @@ cpu <level>
       "i": 0, "j": 1,     // 手札の i 番目を係数 a、j 番目を係数 b に使う
       "form": 0,          // 0: y=±ax±b, 1: y=±(1/a)x±b, 2: x=±ay±b
       "sa": 1, "sb": -1,  // a, b の符号
-      "quadrant": null,   // 初手のみ 0..3（第1〜第4象限）
       "label": "y = 2x - 2",
       "x1": ..., "y1": ..., "x2": ..., "y2": ...,  // 引いたときの線分
       "gain": 0           // この手で獲得できる面積

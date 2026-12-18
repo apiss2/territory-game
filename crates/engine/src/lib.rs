@@ -57,10 +57,6 @@ impl Session {
         let player = g.current();
         let legal = arr(g.legal_moves().iter().enumerate().map(|(id, m)| {
             let mv = &m.mv;
-            let quadrant = match mv.quadrant {
-                Some(q) => q.to_string(),
-                None => "null".into(),
-            };
             seg_fields(
                 Obj::new()
                     .int("id", id as i64)
@@ -69,7 +65,6 @@ impl Session {
                     .int("form", mv.form as i64)
                     .int("sa", mv.sa as i64)
                     .int("sb", mv.sb as i64)
-                    .raw("quadrant", quadrant)
                     .str("label", &g.move_label(player, mv)),
                 &m.seg,
             )
@@ -102,7 +97,6 @@ impl Session {
             .int("current", player as i64)
             .int("first", g.first as i64)
             .bool("over", g.is_over())
-            .bool("opening", g.is_opening())
             .int("deckCount", g.deck.len() as i64)
             .raw("hands", hands)
             .raw("segments", segments)

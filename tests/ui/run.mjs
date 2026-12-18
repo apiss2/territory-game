@@ -92,7 +92,6 @@ try {
       const cur = await page.getAttribute(`#${key}-toggle`, "data-sign");
       if (Number(cur) !== sign) await page.click(`#${key}-toggle`);
     }
-    if (st.opening) await page.click(`button.quad[data-quad="${m.quadrant}"]`);
 
     const info = await page.textContent("#preview-info");
     if (!info.includes(m.label)) throw new Error(`プレビュー表示が想定と違います: "${info}" (期待 ${m.label})`);

@@ -79,7 +79,6 @@ button.primary { background: var(--accent); color: #fff; border-color: var(--acc
 .row { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-bottom: 8px; }
 .radio { cursor: pointer; font-family: ui-monospace, Menlo, monospace; font-size: 0.9rem; }
 .sign { font-family: ui-monospace, Menlo, monospace; min-width: 64px; }
-.quad.selected { background: #eaf2fb; border-color: var(--accent); font-weight: 600; }
 .info { min-height: 1.6em; margin-bottom: 8px; font-family: ui-monospace, Menlo, monospace; font-size: 0.95rem; }
 .info.ok { color: #1d4f85; }
 .info.ng { color: #a05a00; }

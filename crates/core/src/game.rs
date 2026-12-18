@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use crate::arrangement::{bounded_faces, split_points, Face};
 use crate::cards::{shuffled_deck, Card};
-use crate::geom::{quadrant_rect, Line, Seg, BOARD};
+use crate::geom::{Line, Seg, BOARD};
 use crate::rational::Q;
 use crate::rng::Rng;
 
@@ -58,8 +58,6 @@ pub struct Move {
     pub sa: i8,
     /// b の符号（+1 / -1）
     pub sb: i8,
-    /// 先攻の初手だけ指定する象限（0..4）
-    pub quadrant: Option<u8>,
 }
 
 /// 係数の値と形から直線を作る。逆数形で a = 0 のときは None
@@ -149,8 +147,6 @@ pub enum PlayError {
     GameOver,
     BadCardIndex,
     NoSuchLine,
-    QuadrantRequired,
-    QuadrantNotAllowed,
     OutOfArea,
     DuplicateLine,
 }
@@ -190,11 +186,6 @@ impl Game {
         self.turn >= self.rules.turns
     }
 
-    /// 先攻の初手（象限の指定が必要な手）か
-    pub fn is_opening(&self) -> bool {
-        self.turn == 0
-    }
-
     pub fn score(&self, player: u8) -> Q {
         self.claims.iter().filter(|c| c.owner == player).fold(Q::ZERO, |a, c| a + c.face.area)
     }
@@ -210,13 +201,7 @@ impl Game {
             return Err(PlayError::BadCardIndex);
         }
         let line = make_line(hand[i].value(), hand[j].value(), mv.form, mv.sa, mv.sb).ok_or(PlayError::NoSuchLine)?;
-        let rect = match (self.is_opening(), mv.quadrant) {
-            (true, Some(q)) if q < 4 => quadrant_rect(q),
-            (true, _) => return Err(PlayError::QuadrantRequired),
-            (false, None) => BOARD,
-            (false, Some(_)) => return Err(PlayError::QuadrantNotAllowed),
-        };
-        let seg = Seg::clip(line, rect).ok_or(PlayError::OutOfArea)?;
+        let seg = Seg::clip(line, BOARD).ok_or(PlayError::OutOfArea)?;
         if self.placed.iter().any(|p| p.seg.line == line) {
             return Err(PlayError::DuplicateLine);
         }
@@ -235,8 +220,7 @@ impl Game {
         }
         let player = self.current();
         let n = self.hands[player as usize].len();
-        let quads: Vec<Option<u8>> = if self.is_opening() { (0..4).map(Some).collect() } else { vec![None] };
-        let mut seen: BTreeSet<(u8, u8, Form, Line, Option<u8>)> = BTreeSet::new();
+        let mut seen: BTreeSet<(u8, u8, Form, Line)> = BTreeSet::new();
         let mut out = Vec::new();
         for i in 0..n as u8 {
             for j in 0..n as u8 {
@@ -246,12 +230,10 @@ impl Game {
                 for form in Form::ALL {
                     for sa in [1i8, -1] {
                         for sb in [1i8, -1] {
-                            for &quadrant in &quads {
-                                let mv = Move { i, j, form, sa, sb, quadrant };
-                                if let Ok(seg) = self.move_segment(player, &mv) {
-                                    if seen.insert((i, j, form, seg.line, quadrant)) {
-                                        out.push(LegalMove { mv, seg });
-                                    }
+                            let mv = Move { i, j, form, sa, sb };
+                            if let Ok(seg) = self.move_segment(player, &mv) {
+                                if seen.insert((i, j, form, seg.line)) {
+                                    out.push(LegalMove { mv, seg });
                                 }
                             }
                         }
@@ -264,8 +246,8 @@ impl Game {
 
     /// 現在の手番の合法な直線（カードの違いを無視して直線ごとに1つ）
     pub fn legal_lines(&self) -> Vec<LegalMove> {
-        let mut seen: BTreeSet<(Line, Option<u8>)> = BTreeSet::new();
-        self.legal_moves().into_iter().filter(|m| seen.insert((m.seg.line, m.mv.quadrant))).collect()
+        let mut seen: BTreeSet<Line> = BTreeSet::new();
+        self.legal_moves().into_iter().filter(|m| seen.insert(m.seg.line)).collect()
     }
 
     /// `player` が線分 `seg` を引いたときに新たに獲得する面
@@ -414,31 +396,26 @@ mod tests {
     }
 
     #[test]
-    fn opening_requires_quadrant() {
+    fn opening_uses_full_board() {
         let mut g = fixed(&[1, 2, 3, 4, 5, 6], &[1, 2, 3, 4, 5, 6], Rules::default());
-        let mv = Move { i: 0, j: 2, form: Form::Normal, sa: -1, sb: 1, quadrant: None };
-        assert_eq!(g.play(&mv), Err(PlayError::QuadrantRequired));
-        // y = -x + 3 を第1象限に
-        let mv = Move { quadrant: Some(0), ..mv };
+        // y = -x + 3 を初手から盤面全体 (-7, 10)〜(10, -7) に引ける
+        let mv = Move { i: 0, j: 2, form: Form::Normal, sa: -1, sb: 1 };
         assert_eq!(g.play(&mv), Ok(Q::ZERO));
-        assert_eq!(g.placed[0].seg.p, Pt::int(0, 3));
-        assert_eq!(g.placed[0].seg.q, Pt::int(3, 0));
+        assert_eq!(g.placed[0].seg.p, Pt::int(-7, 10));
+        assert_eq!(g.placed[0].seg.q, Pt::int(10, -7));
         assert_eq!(g.hands[0].len(), 6);
         assert_eq!(g.current(), 1);
-        // 2手目以降は象限を指定できない
-        let mv2 = Move { i: 0, j: 1, form: Form::Normal, sa: 1, sb: 1, quadrant: Some(0) };
-        assert_eq!(g.play(&mv2), Err(PlayError::QuadrantNotAllowed));
     }
 
     #[test]
     fn duplicate_line_forbidden_across_players_and_forms() {
         let mut g = fixed(&[1, 12, 3, 4, 5, 6], &[1, 13, 3, 4, 5, 6], Rules::default());
-        g.turn = 1; // 初手の象限制限を外す
+        g.turn = 1;
         g.first = 1; // current = (1 + 1) % 2 = 0
         // y = x（A と Q）
-        g.play(&Move { i: 0, j: 1, form: Form::Normal, sa: 1, sb: 1, quadrant: None }).unwrap();
+        g.play(&Move { i: 0, j: 1, form: Form::Normal, sa: 1, sb: 1 }).unwrap();
         // 相手が x = y（A と K、③の形）を引こうとすると同じ直線
-        let r = g.play(&Move { i: 0, j: 1, form: Form::Swapped, sa: 1, sb: 1, quadrant: None });
+        let r = g.play(&Move { i: 0, j: 1, form: Form::Swapped, sa: 1, sb: 1 });
         assert_eq!(r, Err(PlayError::DuplicateLine));
     }
 
@@ -447,10 +424,10 @@ mod tests {
     fn claim_triangle_and_blocking() {
         // P0: y = 0 (Q,Q... 係数0), x = 0, x + y = 4 を引く。間に P1 が無関係な線を引く
         let mut g = fixed(&[12, 13, 12, 13, 1, 4], &[10, 10, 10, 10, 10, 10], Rules::default());
-        g.turn = 2; // 初手制限なし、P0 の手番（first=0, turn=2）
+        g.turn = 2; // P0 の手番（first=0, turn=2）
         g.rules.turns = 16;
         // y = 0x + 0（Q, K）
-        g.play(&Move { i: 0, j: 1, form: Form::Normal, sa: 1, sb: 1, quadrant: None }).unwrap();
+        g.play(&Move { i: 0, j: 1, form: Form::Normal, sa: 1, sb: 1 }).unwrap();
         // P1: y = 10x + 10 → x = -2..0 で盤面を縦断、(0,4)-(4,0) の三角形には入らない
         let p1 = Game::find_move(&g, |l| l == Line::new(10, -1, -10).unwrap());
         g.play(&p1).unwrap();
@@ -491,6 +468,37 @@ mod tests {
         // 獲得済みの場所は相手も獲得できない
         let gained = g.play(&Game::find_move(&g, |l| l == Line::new(1, -1, -1).unwrap())).unwrap();
         assert_eq!(gained, Q::ZERO);
+    }
+
+    #[test]
+    fn claim_is_immediate_and_not_double_counted() {
+        // P0: y = 0, x = 0, x + y = 4 で面積 8 の三角形を確定し、その後 P0 が内部に y = x を引いても二重に数えない
+        let mut g = fixed(&[12, 13, 12, 13, 1, 4], &[1, 1, 10, 10, 10, 10], Rules::default());
+        g.deck = vec![c(1); 20];
+        g.turn = 0;
+        // P0: y = 0
+        assert_eq!(g.play(&Game::find_move(&g, |l| l == Line::new(0, 1, 0).unwrap())).unwrap(), Q::ZERO);
+        // P1: y = 10x + 10（三角形に入らない）
+        g.hands[1] = vec![c(10), c(10), c(10), c(10), c(10), c(10)];
+        assert_eq!(g.play(&Game::find_move(&g, |l| l == Line::new(10, -1, -10).unwrap())).unwrap(), Q::ZERO);
+        // P0: x = 0
+        assert_eq!(g.play(&Game::find_move(&g, |l| l == Line::new(1, 0, 0).unwrap())).unwrap(), Q::ZERO);
+        // P1: y = -10x - 10（三角形に入らない）
+        g.hands[1] = vec![c(10), c(10), c(10), c(10), c(10), c(10)];
+        assert_eq!(g.play(&Game::find_move(&g, |l| l == Line::new(10, 1, -10).unwrap())).unwrap(), Q::ZERO);
+        // P0: y = -x + 4 → 引いた瞬間に面積 8 が確定する
+        let gained = g.play(&Game::find_move(&g, |l| l == Line::new(1, 1, 4).unwrap())).unwrap();
+        assert_eq!(gained, Q::int(8));
+        assert_eq!(g.score(0), Q::int(8));
+        // P1: 獲得済み三角形の内部を横切る y = x + 1 を引いても P0 のスコアは消えない
+        g.hands[1] = vec![c(1), c(1), c(10), c(10), c(10), c(10)];
+        assert_eq!(g.play(&Game::find_move(&g, |l| l == Line::new(1, -1, -1).unwrap())).unwrap(), Q::ZERO);
+        assert_eq!(g.score(0), Q::int(8));
+        // P0: 獲得済み三角形の内部を分割する y = x を引いても二重に数えない
+        g.hands[0] = vec![c(1), c(12), c(10), c(10), c(10), c(10)];
+        let gained2 = g.play(&Game::find_move(&g, |l| l == Line::new(1, -1, 0).unwrap())).unwrap();
+        assert_eq!(gained2, Q::ZERO);
+        assert_eq!(g.score(0), Q::int(8));
     }
 
     #[test]

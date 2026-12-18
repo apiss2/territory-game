@@ -34,7 +34,6 @@ export interface LegalMove {
   form: 0 | 1 | 2;
   sa: 1 | -1;
   sb: 1 | -1;
-  quadrant: number | null;
   label: string;
   x1: number;
   y1: number;
@@ -53,7 +52,6 @@ export interface State {
   current: 0 | 1;
   first: 0 | 1;
   over: boolean;
-  opening: boolean;
   deckCount: number;
   hands: [Card[], Card[]];
   segments: Segment[];

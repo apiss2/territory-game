@@ -6,7 +6,6 @@ const HUMAN = 0;
 const CPU = 1;
 const LEVEL_NAMES = ["弱い", "普通", "強い"];
 const FORM_TEXT = ["y = ±ax ± b", "y = ±(1/a)x ± b", "x = ±ay ± b"];
-const QUAD_TEXT = ["第1象限", "第2象限", "第3象限", "第4象限"];
 const COLORS = ["#2f6fb5", "#c4473f"];
 
 /** プレイヤーごとの選択状態。手札は i 番目のインデックスで持つ */
@@ -15,7 +14,6 @@ interface Selection {
   form: 0 | 1 | 2;
   sa: 1 | -1;
   sb: 1 | -1;
-  quadrant: number;
 }
 
 let engine: Engine;
@@ -26,7 +24,7 @@ let cpuLevel: 0 | 1 | 2 = 1;
 let sel: Selection = freshSelection();
 
 function freshSelection(): Selection {
-  return { cards: [], form: 0, sa: 1, sb: 1, quadrant: 0 };
+  return { cards: [], form: 0, sa: 1, sb: 1 };
 }
 
 // ---- DOM ヘルパ ----
@@ -78,7 +76,6 @@ const selFirst = h(
   h("option", { value: "cpu" }, "CPU"),
   h("option", { value: "random" }, "ランダム"),
 );
-const chkEdges = h("input", { id: "edges", type: "checkbox" });
 const btnNew = h("button", { id: "new-game", type: "button", class: "primary" }, "新しいゲーム");
 
 app.append(
@@ -88,7 +85,6 @@ app.append(
     { class: "settings" },
     h("label", {}, "CPU の強さ ", selLevel),
     h("label", {}, "先攻 ", selFirst),
-    h("label", { class: "check" }, chkEdges, " 盤面の端も辺に数える"),
     btnNew,
   ),
   h(
@@ -221,7 +217,6 @@ function findMove(st: State): LegalMove | null {
   const [i, j] = sel.cards;
   const va = st.hands[HUMAN][i].value;
   const vb = st.hands[HUMAN][j].value;
-  const needQuad = st.opening;
   return (
     st.legal.find(
       (m) =>
@@ -229,8 +224,7 @@ function findMove(st: State): LegalMove | null {
         m.j === j &&
         m.form === sel.form &&
         (va === 0 || m.sa === sel.sa) &&
-        (vb === 0 || m.sb === sel.sb) &&
-        (!needQuad || m.quadrant === sel.quadrant),
+        (vb === 0 || m.sb === sel.sb),
     ) ?? null
   );
 }
@@ -282,28 +276,6 @@ function renderControls(st: State, move: LegalMove | null, myTurn: boolean) {
   const signs = h("div", { class: "row" }, signBtn("sa", va === 0), signBtn("sb", vb === 0));
 
   const children: Node[] = [h("h2", {}, "線を作る"), forms, signs];
-
-  if (st.opening && myTurn) {
-    const quads = h("div", { class: "row quads" }, h("span", {}, "初手の象限: "));
-    QUAD_TEXT.forEach((t, k) => {
-      const b = h(
-        "button",
-        {
-          type: "button",
-          class: `quad${sel.quadrant === k ? " selected" : ""}`,
-          "data-quad": String(k),
-          ...dis,
-        },
-        t,
-      );
-      b.addEventListener("click", () => {
-        sel.quadrant = k;
-        render();
-      });
-      quads.append(b);
-    });
-    children.push(quads);
-  }
 
   let info: string;
   let infoCls = "info";
@@ -455,7 +427,7 @@ async function startGame() {
   const f = selFirst.value;
   const first: 0 | 1 = f === "me" ? HUMAN : f === "cpu" ? CPU : (Math.random() < 0.5 ? HUMAN : CPU);
   try {
-    const st = await engine.newGame(randomSeed(), first, chkEdges.checked);
+    const st = await engine.newGame(randomSeed(), first, false);
     if (token !== gameToken) return;
     sel = freshSelection();
     busy = false;
