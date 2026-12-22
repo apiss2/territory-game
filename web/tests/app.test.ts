@@ -208,6 +208,8 @@ describe("app", () => {
     if (!sbBtn.disabled && Number(sbBtn.getAttribute("data-sign")) !== mv.sb) sbBtn.click();
 
     (root.querySelector("#play-btn") as HTMLButtonElement).click();
+    const locked = Array.from(root.querySelectorAll("#hand .card, #controls button")) as HTMLButtonElement[];
+    expect(locked.map((b) => b.disabled)).toEqual(Array(11).fill(true));
     (root.querySelector("#new-game") as HTMLButtonElement).click();
     resolvePlay!(stCpu);
     await new Promise((r) => setTimeout(r, 0));
@@ -447,7 +449,7 @@ describe("app", () => {
     expect(claimPath.getAttribute("fill-rule")).toBe("evenodd");
     expect(claimPath.getAttribute("fill")).toBe("url(#hatch-0)");
     expect(svg.querySelector("#hatch-0 line")?.getAttribute("stroke")).toBe("#1f56a8");
-    expect(svg.querySelector("#hatch-1 line")?.getAttribute("stroke")).toBe("#bd3618");
+    expect(svg.querySelector("#hatch-1 line")?.getAttribute("stroke")).toBe("#b4321a");
     expect(svg.querySelector("#hatch-0")?.getAttribute("patternTransform")).toBe("rotate(45)");
     expect(svg.querySelector("#hatch-1")?.getAttribute("patternTransform")).toBe("rotate(-45)");
     expect(claimPath.getAttribute("stroke")).toBe("none");
@@ -458,7 +460,7 @@ describe("app", () => {
     expect(segLines[0].getAttribute("stroke")).toBe("#1f56a8");
     expect(segLines[0].querySelector("title")?.textContent).toBe("あなた: y = 0");
     expect(segLines[1].getAttribute("stroke-width")).toBe("0.18");
-    expect(segLines[1].getAttribute("stroke")).toBe("#bd3618");
+    expect(segLines[1].getAttribute("stroke")).toBe("#b4321a");
     expect(segLines[1].getAttribute("y1")).toBe("10");
     expect(segLines[1].getAttribute("y2")).toBe("-10");
     expect(segLines[1].querySelector("title")?.textContent).toBe("CPU: x = 0");

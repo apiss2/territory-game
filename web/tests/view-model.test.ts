@@ -60,7 +60,7 @@ function baseState(overrides: Partial<State> = {}): State {
 describe("view-model", () => {
   it("exposes constants and freshSelection", () => {
     expect(LEVEL_NAMES).toEqual(["弱い", "普通", "強い"]);
-    expect(COLORS).toEqual(["#1f56a8", "#bd3618"]);
+    expect(COLORS).toEqual(["#1f56a8", "#b4321a"]);
     expect(freshSelection()).toEqual({ cards: [], form: 0, sa: 1, sb: 1 });
   });
 

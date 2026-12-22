@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Player, findMatch, playTurns } from "./player.mjs";
+import { assertLayout } from "../ui/layout-rules.mjs";
 import { startServers } from "./servers.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -31,12 +32,17 @@ async function settledProfiles(players, division, games) {
 }
 
 async function fullGame(players) {
-  await findMatch(players, "plain");
+  await players[0].search("plain");
+  await players[0].page.waitForSelector("#pvp-cancel:not([hidden])");
+  await assertLayout(players[0].page, "対人戦の待機中");
+  await players[1].search("plain");
+  await Promise.all(players.map((p) => p.waitForMatch()));
   const before = await Promise.all(players.map((p) => p.profile()));
   const seats = (await Promise.all(players.map((p) => p.state()))).map((s) => s.seat);
   assert.deepEqual([...seats].sort(), [0, 1]);
   await playTurns(players, 8);
   await players[seats.indexOf(1)].page.screenshot({ path: path.join(outDir, "01-midgame.png") });
+  await assertLayout(players[0].page, "対人戦の対局中");
   await playTurns(players, 8);
   const ends = await Promise.all(players.map((p) => p.waitForResult()));
   const { winner, turn } = await players[0].state();
@@ -48,6 +54,7 @@ async function fullGame(players) {
     assert.equal(after[k].plain.wins, winner === seats[k] ? 1 : 0);
     assertRatings("plain", ends[k].ratings, before[k], after[k]);
   });
+  await assertLayout(players[0].page, "対人戦の終局");
   await players[0].page.screenshot({ path: path.join(outDir, "02-result.png") });
 }
 

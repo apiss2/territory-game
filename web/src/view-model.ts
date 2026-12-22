@@ -4,7 +4,7 @@ export const HUMAN = 0;
 export const CPU = 1;
 export const BOARD_AREA = 400;
 export const LEVEL_NAMES = ["弱い", "普通", "強い"] as const;
-export const COLORS = ["#1f56a8", "#bd3618"] as const;
+export const COLORS = ["#1f56a8", "#b4321a"] as const;
 
 export interface Perspective {
   seat: 0 | 1;

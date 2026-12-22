@@ -102,7 +102,7 @@ describe("online play in the app", () => {
     expect($(".score.cpu span").textContent).toBe("相手");
     expect($("#turn-text").textContent).toBe("あなたの手番");
     expect($("#turn-text").className).toBe("");
-    expect(root.querySelector(".segments line")!.getAttribute("stroke")).toBe("#bd3618");
+    expect(root.querySelector(".segments line")!.getAttribute("stroke")).toBe("#b4321a");
     expect(root.querySelector(".segments title")!.textContent).toBe("相手: y = 0");
     expect($("#pvp-ratings").textContent).toBe("補助輪なし　あなた 1500　相手 1600");
     expect($("#pvp-message").className).toBe("");

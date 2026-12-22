@@ -20,7 +20,7 @@ const MIME = {
   ".wasm": "application/wasm",
 };
 
-async function freePort() {
+export async function freePort() {
   const probe = net.createServer();
   await new Promise((r) => probe.listen(0, "127.0.0.1", r));
   const { port } = probe.address();

@@ -7,10 +7,18 @@
   --key: #c9d8d5;
   --me: #1f56a8;
   --me-deep: #17437f;
-  --cpu: #bd3618;
+  --cpu: #b4321a;
   --suit-red: #a3324a;
   --warn: #8a4b00;
   --math: "STIX Two Text", "Cambria", "Noto Serif", "Times New Roman", serif;
+  --paper: #fff;
+  --paper-off: #eef4f2;
+  --ink-hover: #2d3d46;
+  --grid-minor: #dbe8ea;
+  --grid-major: #b3cdd2;
+  --notice: #fbe9c6;
+  --notice-ink: #6b3a00;
+  --shadow: rgb(24 36 43 / 0.16);
 }
 * {
   box-sizing: border-box;
@@ -111,11 +119,11 @@ button:disabled {
 button.primary:not(:disabled) {
   border-color: var(--ink);
   background: var(--ink);
-  color: #fff;
+  color: var(--paper);
   font-weight: 600;
 }
 button.primary:hover:not(:disabled) {
-  background: #2d3d46;
+  background: var(--ink-hover);
 }
 :focus-visible {
   outline: 2px solid var(--ink);
@@ -146,11 +154,11 @@ button.primary:hover:not(:disabled) {
   fill: var(--sheet);
 }
 .grid .minor {
-  stroke: #dbe8ea;
+  stroke: var(--grid-minor);
   stroke-width: 0.035;
 }
 .grid .major {
-  stroke: #b3cdd2;
+  stroke: var(--grid-major);
   stroke-width: 0.045;
 }
 .axis {
@@ -273,7 +281,7 @@ button.primary:hover:not(:disabled) {
   padding-block: 14px;
   font-size: 1.13rem;
   font-weight: 700;
-  color: #fff;
+  color: var(--paper);
 }
 .result.win {
   background: var(--me);
@@ -285,8 +293,8 @@ button.primary:hover:not(:disabled) {
   background: var(--ink);
 }
 .result.error {
-  background: #fbe9c6;
-  color: #6b3a00;
+  background: var(--notice);
+  color: var(--notice-ink);
   font-size: 0.93rem;
 }
 .cards {
@@ -302,18 +310,18 @@ button.primary:hover:not(:disabled) {
   padding: 0;
   border: 0;
   border-radius: 5px;
-  background: #fff;
+  background: var(--paper);
   box-shadow:
-    0 0 0 1px rgb(24 36 43 / 0.16),
-    0 2px 3px rgb(24 36 43 / 0.14);
+    0 0 0 1px var(--shadow),
+    0 2px 3px var(--shadow);
 }
 .card:hover:not(:disabled) {
   transform: translateY(-3px);
 }
 .card:disabled {
   color: var(--ink);
-  background: #eef4f2;
-  box-shadow: 0 0 0 1px rgb(24 36 43 / 0.16);
+  background: var(--paper-off);
+  box-shadow: 0 0 0 1px var(--shadow);
 }
 .card .face {
   position: absolute;
@@ -342,7 +350,7 @@ button.primary:hover:not(:disabled) {
   transform: translateY(-10px);
   box-shadow:
     0 0 0 2px var(--me),
-    0 8px 12px rgb(24 36 43 / 0.16);
+    0 8px 12px var(--shadow);
 }
 .card .badge {
   position: absolute;
@@ -351,7 +359,7 @@ button.primary:hover:not(:disabled) {
   width: 22px;
   border-radius: 0 3px 0 4px;
   background: var(--me);
-  color: #fff;
+  color: var(--paper);
   font-family: var(--math);
   font-size: 1rem;
   font-style: italic;
@@ -518,7 +526,7 @@ button.primary:hover:not(:disabled) {
     padding: 16px;
     background: var(--sheet);
     border-bottom: 1px solid var(--rule);
-    box-shadow: 0 12px 24px rgb(24 36 43 / 0.16);
+    box-shadow: 0 12px 24px var(--shadow);
   }
   .settings label {
     justify-content: space-between;
@@ -546,7 +554,7 @@ button.primary:hover:not(:disabled) {
   }
   .board {
     position: static;
-    width: min(100%, 46dvh);
+    width: min(100%, max(46dvh, 344px));
   }
   .tick {
     font-size: 0.6px;

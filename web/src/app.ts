@@ -403,14 +403,13 @@ export function mountApp(root: HTMLElement, engine: Engine, pvp: PvpClient, opti
   }
 
   function onPlay(move: LegalMove) {
-    if (pvpStatus === null) return playAgainstCpu(move);
     busy = true;
     render(state!);
+    if (pvpStatus === null) return playAgainstCpu(move);
     pvp.play(state!.turn, move.id);
   }
 
   async function playAgainstCpu(move: LegalMove) {
-    busy = true;
     const token = gameToken;
     try {
       const st = await engine.play(move.id);
