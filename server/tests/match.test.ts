@@ -57,6 +57,22 @@ describe("match", () => {
     expect(await Promise.all(m.players.map((p) => playerRow(p.id)))).toEqual(rows);
   });
 
+  it.each([
+    ["plain", "assisted"],
+    ["assisted", "plain"],
+  ] as const)("updates only the %s rating", async (division, untouched) => {
+    const m = await startMatch(division);
+    m.seats[1].send({ type: "resign" });
+    const state = await untilState(m.seats[0], (s) => s.result !== null);
+    expect(state.division).toBe(division);
+    await settled(m);
+    expect(await playerRow(m.players[0].id, division)).toMatchObject({ games: 1, wins: 1 });
+    expect(await playerRow(m.players[1].id, division)).toMatchObject({ games: 1, wins: 0 });
+    for (const p of m.players) {
+      expect(await playerRow(p.id, untouched)).toEqual({ rating: 1500, rd: 350, volatility: 0.06, games: 0, wins: 0 });
+    }
+  });
+
   it("hides the opponent's hand and legal moves", async () => {
     const m = await startMatch();
     const [s0, s1] = await Promise.all(m.seats.map((c) => untilState(c, () => true)));
@@ -193,13 +209,13 @@ describe("match", () => {
   it("retries settlement after a database failure", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const m = await startMatch();
-    await env.DB.exec("ALTER TABLE players RENAME TO players_down");
+    await env.DB.exec("ALTER TABLE ratings RENAME TO ratings_down");
     m.seats[0].send({ type: "resign" });
     await untilState(m.seats[1], (s) => s.result !== null);
     await eventually(async () => errors.mock.calls.length > 0);
     expect((await readRecord(m.stub))?.settled).toBe(false);
     expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM settled_matches").first("n")).toBe(0);
-    await env.DB.exec("ALTER TABLE players_down RENAME TO players");
+    await env.DB.exec("ALTER TABLE ratings_down RENAME TO ratings");
     await runDurableObjectAlarm(m.stub);
     await settled(m);
     expect(await playerRow(m.players[1].id)).toMatchObject({ games: 1, wins: 1 });
@@ -240,7 +256,7 @@ describe("match", () => {
   it("refuses strangers and unknown players", async () => {
     const m = await startMatch();
     expect((await upgrade(`/api/match/${m.matchId}`, (await register()).token)).status).toBe(403);
-    await expect(loadMatchPlayer(env.DB, "nobody")).rejects.toThrow("unknown player");
+    await expect(loadMatchPlayer(env.DB, "nobody", "plain")).rejects.toThrow("unknown player");
     await runInDurableObject(m.stub, async (instance) => {
       expect((await instance.fetch(new Request("http://do/"))).status).toBe(403);
     });

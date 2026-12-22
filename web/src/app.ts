@@ -408,6 +408,7 @@ export function mountApp(root: HTMLElement, engine: Engine, pvp: PvpClient, opti
     const next = boardStateOf(match);
     if (next.turn !== state?.turn) sel = freshSelection();
     pvpStatus = status;
+    guide = match?.division === "assisted";
     view = perspectiveOf(match);
     busy = false;
     clearInterval(clockTimer);
@@ -428,9 +429,8 @@ export function mountApp(root: HTMLElement, engine: Engine, pvp: PvpClient, opti
   function startPvp(): Promise<void> {
     setSettingsOpen(false);
     gameToken++;
-    guide = chkGuide.checked;
     sel = freshSelection();
-    return pvp.search();
+    return pvp.search(chkGuide.checked ? "assisted" : "plain");
   }
 
   async function startCpuGame() {

@@ -63,12 +63,12 @@ describe("online play in the app", () => {
     choosePvp();
     button("#settings-toggle").click();
     button("#new-game").click();
-    expect(pvp.search).toHaveBeenCalledTimes(1);
+    expect(pvp.search.mock.calls).toEqual([["plain"]]);
     expect($("#settings").classList.contains("open")).toBe(false);
-    show({ phase: "searching", profile: { rating: 1500, rd: 350, games: 0, wins: 0 } });
+    show({ phase: "searching", division: "plain", standing: { rating: 1500, rd: 350, games: 0, wins: 0 } });
     expect($("#pvp").hidden).toBe(false);
     expect($("#pvp-message").textContent).toBe("対戦相手を探しています…");
-    expect($("#pvp-ratings").textContent).toBe("レート 1500");
+    expect($("#pvp-ratings").textContent).toBe("補助輪なしのレート 1500");
     expect($("#clock").textContent).toBe("");
     expect([button("#new-game").disabled, $<HTMLSelectElement>("#mode").disabled]).toEqual([true, true]);
     expect([$("#status").hidden, $("#controls").hidden]).toEqual([true, true]);
@@ -100,7 +100,7 @@ describe("online play in the app", () => {
     expect($("#turn-text").className).toBe("");
     expect(root.querySelector(".segments line")!.getAttribute("stroke")).toBe("#c4473f");
     expect(root.querySelector(".segments title")!.textContent).toBe("相手: y = 0");
-    expect($("#pvp-ratings").textContent).toBe("あなた 1500 ・ 相手 1600");
+    expect($("#pvp-ratings").textContent).toBe("補助輪なし ・ あなた 1500 ・ 相手 1600");
     expect($("#pvp-message").className).toBe("");
     expect($("#status").hidden).toBe(false);
     play(matchState({ view: { history: [{ type: "pass", player: 1 }], current: 0, legal: [] } }));
@@ -114,10 +114,11 @@ describe("online play in the app", () => {
     $<HTMLInputElement>("#guide").checked = true;
     choosePvp();
     button("#new-game").click();
-    play(matchState());
+    expect(pvp.search.mock.calls).toEqual([["assisted"]]);
+    play(matchState({ division: "assisted" }));
     const cards = () => root.querySelectorAll<HTMLButtonElement>("#hand .card");
     cards()[0].click();
-    play(matchState({ connected: [false, true] }));
+    play(matchState({ division: "assisted", connected: [false, true] }));
     expect(root.querySelectorAll("#hand .card.selected")).toHaveLength(1);
     expect($("#pvp-message").className).toBe("alert");
     cards()[1].click();
@@ -136,6 +137,18 @@ describe("online play in the app", () => {
     play(matchState({ view: { turn: 2, current: 0, legal: [] } }));
     expect($("#result").hidden).toBe(true);
     expect(root.querySelectorAll("#hand .card.selected")).toHaveLength(0);
+  });
+
+  it("shows the guide line by the division of the match, not by the checkbox", () => {
+    const cards = () => root.querySelectorAll<HTMLButtonElement>("#hand .card");
+    const pick = () => [0, 1].forEach((k) => cards()[k].click());
+    $<HTMLInputElement>("#guide").checked = true;
+    play(matchState());
+    pick();
+    expect(root.querySelector("line.preview")).toBeNull();
+    $<HTMLInputElement>("#guide").checked = false;
+    play(matchState({ division: "assisted" }));
+    expect(root.querySelector("line.preview")).not.toBeNull();
   });
 
   it("disables actions while reconnecting", () => {
@@ -178,7 +191,7 @@ describe("online play in the app", () => {
     show({ phase: "finished", match: matchState({ result: { winner: 1, reason: "resign", ratings } }) });
     expect($("#result").textContent).toBe("あなたの勝ち（0 - 4）");
     expect($("#pvp-message").textContent).toBe("相手が投了しました");
-    expect($("#pvp-ratings").textContent).toBe("レート 1500 → 1530（+30）");
+    expect($("#pvp-ratings").textContent).toBe("補助輪なしのレート 1500 → 1530（+30）");
     expect(button("#hand .card").disabled).toBe(true);
     expect(button("#pvp-resign").hidden).toBe(true);
     expect(button("#new-game").disabled).toBe(false);
@@ -191,7 +204,7 @@ describe("online play in the app", () => {
     void mountApp(root, { ...engine, newGame: () => new Promise(() => {}) }, pvp);
     choosePvp();
     button("#new-game").click();
-    show({ phase: "searching", profile: null });
+    show({ phase: "searching", division: "plain", standing: null });
     expect($("#pvp").hidden).toBe(false);
   });
 });

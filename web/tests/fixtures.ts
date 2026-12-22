@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import type { PvpClient, PvpEvent } from "../src/pvp-client.js";
-import type { MatchStateMessage } from "../src/protocol.js";
+import type { Division, MatchStateMessage } from "../src/protocol.js";
 import type { LegalMove } from "../src/state.js";
 
 export function idlePvp() {
@@ -10,7 +10,7 @@ export function idlePvp() {
       listeners.add(l);
       return () => listeners.delete(l);
     }),
-    search: vi.fn(async () => {}),
+    search: vi.fn(async (_division: Division) => {}),
     leave: vi.fn(),
     play: vi.fn(),
     resign: vi.fn(),
@@ -39,6 +39,7 @@ export function matchState(
   return {
     type: "state",
     seat: 1,
+    division: "plain",
     players: [
       { rating: 1600.4, rd: 80 },
       { rating: 1500.4, rd: 90 },

@@ -23,7 +23,7 @@ function record(patch: Partial<MatchRecord> = {}): MatchRecord {
     { id: "a", rating: INITIAL_RATING },
     { id: "b", rating: INITIAL_RATING },
   ];
-  return { ...openMatch("m", players, "s", 1000, limits), ...patch };
+  return { ...openMatch("m", "plain", players, "s", 1000, limits), ...patch };
 }
 
 describe("glicko2", () => {

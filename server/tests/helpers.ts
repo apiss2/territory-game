@@ -1,6 +1,7 @@
 import { env, exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import type {
+  Division,
   MatchServerMessage,
   MatchStateMessage,
   QueueServerMessage,
@@ -68,7 +69,8 @@ export async function connect<M>(path: string, token: string): Promise<Client<M>
   return new Client<M>(res.webSocket);
 }
 
-export const joinQueue = (token: string) => connect<QueueServerMessage>("/api/matchmake", token);
+export const joinQueue = (token: string, division: Division = "plain") =>
+  connect<QueueServerMessage>(`/api/matchmake/${division}`, token);
 export const joinMatch = (matchId: string, token: string) =>
   connect<MatchServerMessage>(`/api/match/${matchId}`, token);
 
@@ -90,16 +92,16 @@ export async function matchedId(client: Client<QueueServerMessage>): Promise<str
   return (await client.until(() => client.messages[0])).matchId;
 }
 
-export async function pairPlayers() {
+export async function pairPlayers(division: Division = "plain") {
   const players = [await register(), await register()];
-  const queues = [await joinQueue(players[0].token), await joinQueue(players[1].token)];
+  const queues = [await joinQueue(players[0].token, division), await joinQueue(players[1].token, division)];
   const matchId = await matchedId(queues[0]);
   if ((await matchedId(queues[1])) !== matchId) throw new Error("different matches");
   return { players, matchId, stub: env.MATCH.getByName(matchId) };
 }
 
-export async function startMatch() {
-  const pairing = await pairPlayers();
+export async function startMatch(division: Division = "plain") {
+  const pairing = await pairPlayers(division);
   const clients = [
     await joinMatch(pairing.matchId, pairing.players[0].token),
     await joinMatch(pairing.matchId, pairing.players[1].token),
@@ -132,8 +134,8 @@ export async function eventually<T>(probe: () => Promise<T | null | undefined | 
   }
 }
 
-export function playerRow(id: string) {
-  return env.DB.prepare("SELECT rating, rd, volatility, games, wins FROM players WHERE id = ?")
-    .bind(id)
+export function playerRow(id: string, division: Division = "plain") {
+  return env.DB.prepare("SELECT rating, rd, volatility, games, wins FROM ratings WHERE player_id = ? AND division = ?")
+    .bind(id, division)
     .first<{ rating: number; rd: number; volatility: number; games: number; wins: number }>();
 }

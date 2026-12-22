@@ -7,14 +7,21 @@
 | `POST /api/me` | 匿名プレイヤーを登録し、`{ "token", "player" }` を返します（201）                     |
 | `GET /api/me`  | `Authorization: Bearer <token>` のプレイヤー情報を返します。無効なトークンは 401 です |
 
-`player` は `{ "rating": 1500, "rd": 350, "games": 0, "wins": 0 }` の形です。
+`player` は部門ごとの成績です。`plain` は補助輪なし、`assisted` は補助輪ありです。
+
+```json
+{
+  "plain": { "rating": 1500, "rd": 350, "games": 0, "wins": 0 },
+  "assisted": { "rating": 1500, "rd": 350, "games": 0, "wins": 0 }
+}
+```
 
 ## WebSocket
 
 サブプロトコルに `tg` とトークンをこの順で指定します。
 
 ```ts
-new WebSocket("ws://localhost:8787/api/matchmake", ["tg", token]);
+new WebSocket("ws://localhost:8787/api/matchmake/plain", ["tg", token]);
 ```
 
 | 接続の失敗 | 条件                                                |
@@ -26,9 +33,11 @@ new WebSocket("ws://localhost:8787/api/matchmake", ["tg", token]);
 
 同じプレイヤーが新しく接続すると、古い接続はコード 4001 で閉じます。
 
-### `/api/matchmake`
+### `/api/matchmake/<division>`
 
-接続すると待機に入り、相手が決まると `{ "type": "matched", "matchId": "..." }` を受け取って接続が閉じます。対局中のプレイヤーには、その対局の `matchId` がすぐに届きます。接続を閉じると待機を取り消します。
+`division` は `plain` または `assisted` です。同じ部門のプレイヤーとだけ対局が成立します。複数の部門で同時に待機することはできません。
+
+接続すると待機に入り、相手が決まると `{ "type": "matched", "matchId": "..." }` を受け取って接続が閉じます。対局中のプレイヤーには、部門にかかわらずその対局の `matchId` がすぐに届きます。接続を閉じると待機を取り消します。
 
 相手とのレート差の上限は 100 から始まり、待ち時間1秒ごとに 20 広がります。
 
@@ -50,6 +59,7 @@ new WebSocket("ws://localhost:8787/api/matchmake", ["tg", token]);
   "type": "state",
   "view": { "viewer": 1, "hand": [...], "oppHandCount": 6, ... },
   "seat": 1,
+  "division": "plain",
   "players": [{ "rating": 1500, "rd": 350 }, { "rating": 1520, "rd": 200 }],
   "connected": [true, true],
   "remainingMs": 60000,
@@ -59,7 +69,8 @@ new WebSocket("ws://localhost:8787/api/matchmake", ["tg", token]);
 
 - `view` は [視点付き State](engine-api.md#視点付き-state) です。
 - `seat` は自分の席番号です。席番号 0 が先攻です。
-- `players` は対局開始時のレートです。
+- `division` は対局の部門です。終局時に変わるのはこの部門のレートだけです。
+- `players` は対局開始時の、この部門のレートです。
 - 終局すると `result` が `{ "winner": 0, "reason": "score", "ratings": [...] }` になります。`winner` は引き分けと無効試合で -1、`ratings` は対局後のレートです。
 
 | reason       | 内容                                               |

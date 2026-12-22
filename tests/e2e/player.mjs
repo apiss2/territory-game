@@ -28,7 +28,8 @@ export class Player {
     await this.page.waitForFunction(() => window.__tgState, null, WAIT);
   }
 
-  async search() {
+  async search(division) {
+    await this.page.setChecked("#guide", division === "assisted");
     await this.page.selectOption("#mode", "pvp");
     await this.page.click("#new-game");
   }
@@ -78,8 +79,8 @@ export class Player {
   }
 }
 
-export async function findMatch(players) {
-  for (const p of players) await p.search();
+export async function findMatch(players, division) {
+  for (const p of players) await p.search(division);
   await Promise.all(players.map((p) => p.waitForMatch()));
 }
 

@@ -71,13 +71,19 @@ describe("pvp view", () => {
     const off = { ratings: "", canCancel: false, canResign: false, alert: false };
     expect(pvpPanel({ phase: "idle" })).toEqual({ ...off, message: "対戦相手を探して対局を始めます" });
     const searching = { ...off, message: "対戦相手を探しています…", canCancel: true };
-    expect(pvpPanel({ phase: "searching", profile: null })).toEqual(searching);
-    const profile = { rating: 1499.6, rd: 1, games: 1, wins: 1 };
-    expect(pvpPanel({ phase: "searching", profile })).toEqual({ ...searching, ratings: "レート 1500" });
+    expect(pvpPanel({ phase: "searching", division: "plain", standing: null })).toEqual({
+      ...searching,
+      ratings: "補助輪なし",
+    });
+    const standing = { rating: 1499.6, rd: 1, games: 1, wins: 1 };
+    expect(pvpPanel({ phase: "searching", division: "assisted", standing })).toEqual({
+      ...searching,
+      ratings: "補助輪ありのレート 1500",
+    });
     expect(pvpPanel({ phase: "failed", message: "x" })).toEqual({ ...off, message: "x", alert: true });
 
     const playing = { phase: "playing", online: true, deadline: 0 } as const;
-    const base = { ratings: "あなた 1500 ・ 相手 1600", canCancel: false };
+    const base = { ratings: "補助輪なし ・ あなた 1500 ・ 相手 1600", canCancel: false };
     expect(pvpPanel({ ...playing, match: matchState() })).toEqual({
       ...base,
       message: "対局中",
@@ -110,7 +116,7 @@ describe("pvp view", () => {
   ])("explains the end %#", (r, message) => {
     expect(pvpPanel({ phase: "finished", match: matchState({ result: r }) })).toEqual({
       message,
-      ratings: "レート 1500 → 1521（+21）",
+      ratings: "補助輪なしのレート 1500 → 1521（+21）",
       canCancel: false,
       canResign: false,
       alert: false,
@@ -120,7 +126,7 @@ describe("pvp view", () => {
   it("signs rating changes", () => {
     const ratings = (mine: number) =>
       pvpPanel({ phase: "finished", match: matchState({ result: result(0, "score", mine) }) }).ratings;
-    expect(ratings(1480)).toBe("レート 1500 → 1480（-20）");
-    expect(ratings(1500.4)).toBe("レート 1500 → 1500（+0）");
+    expect(ratings(1480)).toBe("補助輪なしのレート 1500 → 1480（-20）");
+    expect(ratings(1500.4)).toBe("補助輪なしのレート 1500 → 1500（+0）");
   });
 });

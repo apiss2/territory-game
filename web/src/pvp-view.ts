@@ -1,5 +1,5 @@
 import type { PvpStatus } from "./pvp-client.js";
-import type { EndReason, MatchStateMessage, RatingView } from "./protocol.js";
+import type { Division, EndReason, MatchStateMessage, RatingView } from "./protocol.js";
 import type { BoardState } from "./state.js";
 import type { Perspective } from "./view-model.js";
 
@@ -10,6 +10,8 @@ export interface PvpPanel {
   canResign: boolean;
   alert: boolean;
 }
+
+const DIVISION_NAMES: Record<Division, string> = { plain: "補助輪なし", assisted: "補助輪あり" };
 
 const REJECTIONS: Record<string, string> = {
   stale_turn: "局面が更新されました",
@@ -69,14 +71,14 @@ function rate({ rating }: RatingView): string {
 
 function pairText(match: MatchStateMessage): string {
   const { players, seat } = match;
-  return `あなた ${rate(players[seat])} ・ 相手 ${rate(players[1 - seat])}`;
+  return `${DIVISION_NAMES[match.division]} ・ あなた ${rate(players[seat])} ・ 相手 ${rate(players[1 - seat])}`;
 }
 
 function changeText(match: MatchStateMessage, ratings: [RatingView, RatingView]): string {
   const before = Math.round(match.players[match.seat].rating);
   const after = Math.round(ratings[match.seat].rating);
   const diff = after - before;
-  return `レート ${before} → ${after}（${diff >= 0 ? "+" : ""}${diff}）`;
+  return `${DIVISION_NAMES[match.division]}のレート ${before} → ${after}（${diff >= 0 ? "+" : ""}${diff}）`;
 }
 
 function endText(reason: EndReason, won: boolean): string {
@@ -109,7 +111,7 @@ export function pvpPanel(status: PvpStatus): PvpPanel {
       return {
         ...QUIET,
         message: "対戦相手を探しています…",
-        ratings: status.profile ? `レート ${rate(status.profile)}` : "",
+        ratings: `${DIVISION_NAMES[status.division]}${status.standing ? `のレート ${rate(status.standing)}` : ""}`,
         canCancel: true,
       };
     case "playing": {

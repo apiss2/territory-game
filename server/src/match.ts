@@ -3,6 +3,7 @@ import {
   CLOSE_REPLACED,
   SOCKET_PROTOCOL,
   type ClientMessage,
+  type Division,
   type MatchServerMessage,
   type RatingView,
   type Seat,
@@ -52,10 +53,10 @@ export class MatchDO extends DurableObject<Env> {
     graceMs: Number(this.env.DISCONNECT_GRACE_MS),
   };
 
-  async start(matchId: string, playerIds: [string, string]): Promise<void> {
-    const [a, b] = await Promise.all(playerIds.map((id) => loadMatchPlayer(this.env.DB, id)));
+  async start(matchId: string, division: Division, playerIds: [string, string]): Promise<void> {
+    const [a, b] = await Promise.all(playerIds.map((id) => loadMatchPlayer(this.env.DB, id, division)));
     const seed = crypto.getRandomValues(new BigUint64Array(1))[0];
-    await this.save(openMatch(matchId, [a, b], this.rules.create(seed, 0), Date.now(), this.limits));
+    await this.save(openMatch(matchId, division, [a, b], this.rules.create(seed, 0), Date.now(), this.limits));
   }
 
   async isOpen(): Promise<boolean> {
@@ -202,6 +203,7 @@ export class MatchDO extends DurableObject<Env> {
       type: "state",
       view,
       seat,
+      division: record.division,
       players: publicRatings([record.players[0].rating, record.players[1].rating]),
       connected: [record.absentUntil[0] === null, record.absentUntil[1] === null],
       remainingMs: Math.max(0, record.turnDeadline - Date.now()),

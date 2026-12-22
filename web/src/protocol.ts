@@ -4,15 +4,21 @@ export type Seat = 0 | 1;
 
 export type EndReason = "score" | "resign" | "timeout" | "disconnect" | "void";
 
+export type Division = "plain" | "assisted";
+
+export const DIVISIONS: readonly Division[] = ["plain", "assisted"];
+
 export interface RatingView {
   rating: number;
   rd: number;
 }
 
-export interface Profile extends RatingView {
+export interface Standing extends RatingView {
   games: number;
   wins: number;
 }
+
+export type Profile = Record<Division, Standing>;
 
 export interface Registration {
   token: string;
@@ -29,6 +35,7 @@ export interface MatchStateMessage {
   type: "state";
   view: PlayerView;
   seat: Seat;
+  division: Division;
   players: [RatingView, RatingView];
   connected: [boolean, boolean];
   remainingMs: number;

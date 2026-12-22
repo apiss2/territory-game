@@ -1,10 +1,11 @@
-import { SOCKET_PROTOCOL } from "../../web/src/protocol.js";
+import { SOCKET_PROTOCOL, type Division } from "../../web/src/protocol.js";
 import { MATCHMAKER_NAME } from "./matchmaker.js";
 import { findPlayerByToken, registerPlayer, type Player } from "./players.js";
 
 export { MatchDO } from "./match.js";
 export { MatchmakerDO } from "./matchmaker.js";
 
+const QUEUE_PATH = /^\/api\/matchmake\/(plain|assisted)$/;
 const MATCH_PATH = /^\/api\/match\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
 
 function isAllowedOrigin(env: Env, origin: string | null): origin is string {
@@ -31,25 +32,37 @@ async function handleMe(request: Request, env: Env): Promise<Response> {
   return player ? Response.json(player.profile) : fail(401, "unauthorized");
 }
 
-function forwardedRequest(request: Request, player: Player): Request {
+interface SocketTarget {
+  stub: Fetcher;
+  headersFor(player: Player): Record<string, string>;
+}
+
+function socketTarget(env: Env, pathname: string): SocketTarget | null {
+  const division = pathname.match(QUEUE_PATH)?.[1] as Division | undefined;
+  if (division) {
+    return {
+      stub: env.MATCHMAKER.getByName(MATCHMAKER_NAME),
+      headersFor: ({ profile }) => ({ "x-division": division, "x-player-rating": String(profile[division].rating) }),
+    };
+  }
+  const matchId = pathname.match(MATCH_PATH)?.[1];
+  return matchId ? { stub: env.MATCH.getByName(matchId), headersFor: () => ({}) } : null;
+}
+
+function forwardedRequest(request: Request, player: Player, target: SocketTarget): Request {
   const headers = new Headers(request.headers);
-  headers.set("x-player-id", player.id);
-  headers.set("x-player-rating", String(player.profile.rating));
   headers.delete("sec-websocket-protocol");
+  for (const [name, value] of Object.entries({ "x-player-id": player.id, ...target.headersFor(player) })) {
+    headers.set(name, value);
+  }
   return new Request(request, { headers });
 }
 
-function socketTarget(env: Env, pathname: string): Fetcher | null {
-  if (pathname === "/api/matchmake") return env.MATCHMAKER.getByName(MATCHMAKER_NAME);
-  const matchId = pathname.match(MATCH_PATH)?.[1];
-  return matchId ? env.MATCH.getByName(matchId) : null;
-}
-
-async function handleSocket(request: Request, env: Env, target: Fetcher): Promise<Response> {
+async function handleSocket(request: Request, env: Env, target: SocketTarget): Promise<Response> {
   if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return fail(426, "upgrade_required");
   if (!isAllowedOrigin(env, request.headers.get("origin"))) return fail(403, "forbidden_origin");
   const player = await findPlayerByToken(env.DB, socketToken(request));
-  return player ? target.fetch(forwardedRequest(request, player)) : fail(401, "unauthorized");
+  return player ? target.stub.fetch(forwardedRequest(request, player, target)) : fail(401, "unauthorized");
 }
 
 function withCors(request: Request, env: Env, response: Response): Response {

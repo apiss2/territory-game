@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PlayerApi, WsEngine, createPvpClient, type PvpEvent, type PvpStatus } from "../src/pvp-client.js";
 import { matchState } from "./fixtures.js";
 
-const PROFILE = { rating: 1500, rd: 350, games: 0, wins: 0 };
+const STANDING = { rating: 1500, rd: 350, games: 0, wins: 0 };
+const STRONG = { ...STANDING, rating: 1700 };
+const PROFILE = { plain: STANDING, assisted: STANDING };
 const URL_BASE = "http://server.test";
 
 class FakeSocket {
@@ -49,7 +51,7 @@ function setup(fetchImpl: () => Promise<Response> = async () => json({ token: "t
 
 async function enterMatch() {
   const ctx = setup();
-  await ctx.engine.search();
+  await ctx.engine.search("plain");
   latest().receive({ type: "matched", matchId: "m1" });
   const socket = latest();
   socket.receive(matchState());
@@ -71,19 +73,23 @@ afterEach(() => {
 describe("sign in", () => {
   it("registers once and reuses the stored token", async () => {
     const first = setup();
-    await first.engine.search();
+    await first.engine.search("plain");
     expect(first.fetchMock.mock.calls).toEqual([[`${URL_BASE}/api/me`, { method: "POST" }]]);
     expect(localStorage.getItem("tg.token")).toBe("t1");
     expect(first.events).toEqual([
-      { type: "status", status: { phase: "searching", profile: null } },
-      { type: "status", status: { phase: "searching", profile: PROFILE } },
+      { type: "status", status: { phase: "searching", division: "plain", standing: null } },
+      { type: "status", status: { phase: "searching", division: "plain", standing: STANDING } },
     ]);
 
-    const second = setup(async () => json({ ...PROFILE, rating: 1700 }));
-    await second.engine.search();
+    const second = setup(async () => json({ ...PROFILE, assisted: STRONG }));
+    await second.engine.search("assisted");
     expect(second.fetchMock.mock.calls).toEqual([[`${URL_BASE}/api/me`, { headers: { authorization: "Bearer t1" } }]]);
-    expect(second.status()).toEqual({ phase: "searching", profile: { ...PROFILE, rating: 1700 } });
-    expect(latest().url).toBe("ws://server.test/api/matchmake");
+    expect(second.status()).toEqual({ phase: "searching", division: "assisted", standing: STRONG });
+    expect(latest().url).toBe("ws://server.test/api/matchmake/assisted");
+    latest().drop();
+    vi.advanceTimersByTime(500);
+    expect(FakeSocket.all).toHaveLength(3);
+    expect(latest().url).toBe("ws://server.test/api/matchmake/assisted");
     expect(latest().protocols).toEqual(["tg", "t1"]);
   });
 
@@ -91,7 +97,7 @@ describe("sign in", () => {
     localStorage.setItem("tg.token", "old");
     const replies = [json({ error: "unauthorized" }, 401), json({ token: "new", player: PROFILE }, 201)];
     const { engine } = setup(async () => replies.shift()!);
-    await engine.search();
+    await engine.search("plain");
     expect(localStorage.getItem("tg.token")).toBe("new");
     expect(latest().protocols).toEqual(["tg", "new"]);
   });
@@ -99,18 +105,18 @@ describe("sign in", () => {
   it("keeps the token and reports the failure when the server is broken", async () => {
     localStorage.setItem("tg.token", "keep");
     const { engine, status } = setup(async () => json({}, 500));
-    await engine.search();
+    await engine.search("plain");
     expect(status()).toEqual({ phase: "failed", message: "プレイヤー情報の取得に失敗しました: 500" });
     expect(localStorage.getItem("tg.token")).toBe("keep");
     localStorage.clear();
-    await engine.search();
+    await engine.search("plain");
     expect(status()).toEqual({ phase: "failed", message: "プレイヤー登録に失敗しました: 500" });
     expect(FakeSocket.all).toHaveLength(0);
   });
 
   it("reports non-Error rejections", async () => {
     const { engine, status } = setup(() => Promise.reject("offline"));
-    await engine.search();
+    await engine.search("plain");
     expect(status()).toEqual({ phase: "failed", message: "offline" });
   });
 
@@ -123,7 +129,7 @@ describe("sign in", () => {
             finish = () => (settle === "resolve" ? resolve(json({ token: "t", player: PROFILE })) : reject("late"));
           }),
       );
-      const searching = engine.search();
+      const searching = engine.search("plain");
       engine.leave();
       finish();
       await searching;
@@ -192,7 +198,7 @@ describe("match", () => {
 
   it("gives up after repeated failures and starts over on the next search", async () => {
     const { engine, status } = setup();
-    await engine.search();
+    await engine.search("plain");
     for (let k = 0; k < 9; k++) {
       expect(status().phase).toBe("searching");
       latest().drop();
@@ -204,7 +210,7 @@ describe("match", () => {
     vi.advanceTimersByTime(60_000);
     expect(FakeSocket.all).toHaveLength(10);
     localStorage.clear();
-    await engine.search();
+    await engine.search("plain");
     latest().drop();
     vi.advanceTimersByTime(500);
     expect(FakeSocket.all).toHaveLength(12);
@@ -212,7 +218,7 @@ describe("match", () => {
 
   it("does not show a match when the first connection to it fails", async () => {
     const { engine, status } = setup();
-    await engine.search();
+    await engine.search("plain");
     latest().receive({ type: "matched", matchId: "m1" });
     latest().drop();
     expect(status().phase).toBe("searching");
@@ -227,7 +233,7 @@ describe("match", () => {
 
     localStorage.clear();
     const left = setup();
-    await left.engine.search();
+    await left.engine.search("plain");
     latest().drop();
     left.engine.leave();
     expect(left.status()).toEqual({ phase: "idle" });
@@ -239,7 +245,7 @@ describe("match", () => {
   it("uses the server address of the page and wss for https", async () => {
     document.head.innerHTML = '<meta name="tg-server" content="https://api.test">';
     setup();
-    await createPvpClient().search();
-    expect(latest().url).toBe("wss://api.test/api/matchmake");
+    await createPvpClient().search("plain");
+    expect(latest().url).toBe("wss://api.test/api/matchmake/plain");
   });
 });

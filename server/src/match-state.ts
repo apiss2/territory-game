@@ -1,4 +1,4 @@
-import type { EndReason, Seat } from "../../web/src/protocol.js";
+import type { Division, EndReason, Seat } from "../../web/src/protocol.js";
 import { rateMatch, type Rating } from "./glicko2.js";
 
 export interface MatchPlayer {
@@ -22,6 +22,7 @@ export interface MatchEnd extends Outcome {
 
 export interface MatchRecord {
   id: string;
+  division: Division;
   players: [MatchPlayer, MatchPlayer];
   snapshot: string;
   turnDeadline: number;
@@ -35,6 +36,7 @@ const KEEP_AFTER_SETTLED_MS = 10 * 60_000;
 
 export function openMatch(
   id: string,
+  division: Division,
   players: [MatchPlayer, MatchPlayer],
   snapshot: string,
   now: number,
@@ -43,6 +45,7 @@ export function openMatch(
   const joinBy = now + limits.graceMs;
   return {
     id,
+    division,
     players,
     snapshot,
     turnDeadline: now + limits.turnMs,

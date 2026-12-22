@@ -2,16 +2,18 @@ import {
   CLOSE_REPLACED,
   SOCKET_PROTOCOL,
   type ClientMessage,
+  type Division,
   type MatchServerMessage,
   type MatchStateMessage,
   type Profile,
   type QueueServerMessage,
   type Registration,
+  type Standing,
 } from "./protocol.js";
 
 export type PvpStatus =
   | { phase: "idle" }
-  | { phase: "searching"; profile: Profile | null }
+  | { phase: "searching"; division: Division; standing: Standing | null }
   | { phase: "playing"; match: MatchStateMessage; online: boolean; deadline: number }
   | { phase: "finished"; match: MatchStateMessage }
   | { phase: "failed"; message: string };
@@ -20,7 +22,7 @@ export type PvpEvent = { type: "status"; status: PvpStatus } | { type: "rejected
 
 export interface PvpClient {
   subscribe(listener: (event: PvpEvent) => void): () => void;
-  search(): Promise<void>;
+  search(division: Division): Promise<void>;
   leave(): void;
   play(turn: number, id: number): void;
   resign(): void;
@@ -80,16 +82,16 @@ export class WsEngine implements PvpClient {
     return () => this.listeners.delete(listener);
   }
 
-  async search(): Promise<void> {
+  async search(division: Division): Promise<void> {
     this.disconnect();
     this.attempts = 0;
     const id = this.searchId;
-    this.setStatus({ phase: "searching", profile: null });
+    this.setStatus({ phase: "searching", division, standing: null });
     try {
       const { token, profile } = await this.api.signIn();
       if (id !== this.searchId) return;
-      this.setStatus({ phase: "searching", profile });
-      this.joinQueue(token);
+      this.setStatus({ phase: "searching", division, standing: profile[division] });
+      this.joinQueue(division, token);
     } catch (e) {
       if (id === this.searchId) this.fail(e instanceof Error ? e.message : String(e));
     }
@@ -108,13 +110,13 @@ export class WsEngine implements PvpClient {
     this.send({ type: "resign" });
   }
 
-  private joinQueue(token: string): void {
-    this.open("/api/matchmake", token, {
+  private joinQueue(division: Division, token: string): void {
+    this.open(`/api/matchmake/${division}`, token, {
       onMessage: (message: QueueServerMessage) => {
         this.attempts = 0;
         this.joinMatch(message.matchId, token);
       },
-      onLost: () => this.retry(() => this.joinQueue(token)),
+      onLost: () => this.retry(() => this.joinQueue(division, token)),
     });
   }
 

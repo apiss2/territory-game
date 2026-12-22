@@ -8,7 +8,7 @@ import { eventually, joinQueue, matchedId, pairPlayers, register } from "./helpe
 const matchmaker = () => env.MATCHMAKER.getByName(MATCHMAKER_NAME);
 
 async function setRating(id: string, rating: number) {
-  await env.DB.prepare("UPDATE players SET rating = ? WHERE id = ?").bind(rating, id).run();
+  await env.DB.prepare("UPDATE ratings SET rating = ? WHERE player_id = ?").bind(rating, id).run();
 }
 
 function rewindJoinTime(ms: number) {
@@ -55,6 +55,35 @@ describe("matchmaker", () => {
     expect(await runDurableObjectAlarm(matchmaker())).toBe(true);
     expect(await matchedId(qa)).toBe(await matchedId(qb));
     expect(await runDurableObjectAlarm(matchmaker())).toBe(false);
+  });
+
+  it("pairs only players of the same division, using the rating of that division", async () => {
+    const players = [await register(), await register(), await register()];
+    await env.DB.prepare("UPDATE ratings SET rating = 2500 WHERE player_id = ? AND division = 'assisted'")
+      .bind(players[0].id)
+      .run();
+    const plain = await joinQueue(players[0].token, "plain");
+    const assisted = await joinQueue(players[1].token, "assisted");
+    await rewindJoinTime(3_600_000);
+    await runDurableObjectAlarm(matchmaker());
+    expect([plain.messages, assisted.messages]).toEqual([[], []]);
+    const other = await joinQueue(players[2].token, "plain");
+    expect(await matchedId(plain)).toBe(await matchedId(other));
+    expect(assisted.messages).toEqual([]);
+  });
+
+  it("moves a player between divisions without queueing twice", async () => {
+    const [a, b] = [await register(), await register()];
+    const plain = await joinQueue(a.token, "plain");
+    const assisted = await joinQueue(a.token, "assisted");
+    expect((await plain.untilClosed()).code).toBe(4001);
+    const other = await joinQueue(b.token, "plain");
+    expect([assisted.messages, other.messages]).toEqual([[], []]);
+  });
+
+  it("returns to the match in progress from the queue of another division", async () => {
+    const { players, matchId } = await pairPlayers("assisted");
+    expect(await matchedId(await joinQueue(players[0].token, "plain"))).toBe(matchId);
   });
 
   it("does not pair a player who left the queue", async () => {
@@ -105,8 +134,8 @@ describe("matchmaker", () => {
     const [a, b] = [await register(), await register()];
     const qa = await joinQueue(a.token);
     const original = MatchDO.prototype.start;
-    vi.spyOn(MatchDO.prototype, "start").mockImplementationOnce(async function (this: MatchDO, id, ids) {
-      await original.call(this, id, ids);
+    vi.spyOn(MatchDO.prototype, "start").mockImplementationOnce(async function (this: MatchDO, ...args) {
+      await original.apply(this, args);
       await scheduler.wait(200);
     });
     const joining = joinQueue(b.token);
