@@ -3,7 +3,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { boot, mountApp } from "../src/app.js";
-import { WasmEngine, type Engine, type State } from "../src/engine.js";
+import { WasmEngine, type Engine } from "../src/engine.js";
+import type { State } from "../src/state.js";
+import { idlePvp } from "./fixtures.js";
 import { attachWorker, type WorkerPort, type WorkerRequest, type WorkerResponse } from "../src/worker-handler.js";
 
 const wasmPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../pkg/tg_wasm.wasm");
@@ -53,7 +55,7 @@ describe("app", () => {
       },
     };
 
-    const handle = mountApp(root, engine, { cpuDelayMs: 0, random: () => 0, seed: () => 42n });
+    const handle = mountApp(root, engine, idlePvp(), { cpuDelayMs: 0, random: () => 0, seed: () => 42n });
     await handle.ready;
 
     expect(root.querySelector("#board-svg")).not.toBeNull();
@@ -153,7 +155,7 @@ describe("app", () => {
     };
 
     const root = makeRoot();
-    const handle = mountApp(root, engine, { cpuDelayMs: 20, random: () => 0, seed: () => 1n });
+    const handle = mountApp(root, engine, idlePvp(), { cpuDelayMs: 20, random: () => 0, seed: () => 1n });
     newResolvers.shift()!(st0);
     await handle.ready;
 
@@ -248,7 +250,7 @@ describe("app", () => {
       },
     };
     const r1 = makeRoot();
-    await mountApp(r1, errPlayEngine, { cpuDelayMs: 0 }).ready;
+    await mountApp(r1, errPlayEngine, idlePvp(), { cpuDelayMs: 0 }).ready;
     const mv = st0.legal[0];
     (r1.querySelector(`#hand .card[data-idx="${mv.i}"]`) as HTMLButtonElement).click();
     (r1.querySelector(`#hand .card[data-idx="${mv.j}"]`) as HTMLButtonElement).click();
@@ -275,7 +277,7 @@ describe("app", () => {
       },
     };
     const r2 = makeRoot();
-    await mountApp(r2, errCpuEngine, { cpuDelayMs: 0 }).ready;
+    await mountApp(r2, errCpuEngine, idlePvp(), { cpuDelayMs: 0 }).ready;
     expect(r2.querySelector("#result")?.textContent).toBe("エラー: cpu failed");
     expect((r2.querySelector("#result") as HTMLElement).className).toBe("result error");
     expect(r2.querySelector("#turn-text")?.textContent).toBe("CPU の手番");
@@ -289,7 +291,7 @@ describe("app", () => {
       cpu: async () => st0,
     };
     const r3 = makeRoot();
-    await mountApp(r3, errNewEngine, { cpuDelayMs: 0 }).ready;
+    await mountApp(r3, errNewEngine, idlePvp(), { cpuDelayMs: 0 }).ready;
     expect(r3.querySelector("#result")?.textContent).toBe("エラー: new failed");
 
     const r4 = makeRoot();
@@ -331,6 +333,7 @@ describe("app", () => {
     }
     vi.stubGlobal("Worker", FakeWorker);
     makeRoot();
+    document.head.innerHTML = '<meta name="tg-server" content="http://server.test">';
     vi.resetModules();
     await import("../src/main.js");
     await vi.waitFor(() => {
@@ -381,7 +384,7 @@ describe("app", () => {
     };
 
     const root = makeRoot();
-    await mountApp(root, engine, { cpuDelayMs: 0 }).ready;
+    await mountApp(root, engine, idlePvp(), { cpuDelayMs: 0 }).ready;
     expect(typeof newSpy.mock.calls[0][0]).toBe("bigint");
 
     expect(root.querySelector("h1")?.textContent).toBe("1次関数陣取りゲーム");

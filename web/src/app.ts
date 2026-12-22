@@ -1,53 +1,36 @@
-import { createEngine, type Engine, type LegalMove, type State } from "./engine.js";
+import { boardSvg } from "./board-view.js";
+import { h } from "./dom.js";
+import { createEngine, type Engine } from "./engine.js";
+import { createPvpClient, type PvpClient, type PvpEvent, type PvpStatus } from "./pvp-client.js";
+import { boardStateOf, clockText, matchOf, perspectiveOf, pvpPanel, rejectionText } from "./pvp-view.js";
+import type { BoardState, LegalMove } from "./state.js";
 import {
-  COLORS,
   CPU,
-  HUMAN,
+  CPU_MATCH,
   LEVEL_NAMES,
   findMove,
   fmt,
   freshSelection,
   historyLine,
   previewInfo,
+  relativeSeat,
   resolveFirst,
   resultSummary,
-  toPath,
+  scoresOf,
   toggleAxis,
   toggleCardSelection,
   toggleReciprocal,
   turnLabel,
+  type Perspective,
   type Selection,
 } from "./view-model.js";
 
-const SVG_NS = "http://www.w3.org/2000/svg";
-const R = 10;
+const CLOCK_INTERVAL_MS = 250;
 
 export interface AppOptions {
   cpuDelayMs?: number;
   random?: () => number;
   seed?: () => bigint;
-}
-
-function h<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  attrs: Record<string, string> = {},
-  ...children: (Node | string)[]
-): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
-  el.append(...children);
-  return el;
-}
-
-function s<K extends keyof SVGElementTagNameMap>(
-  tag: K,
-  attrs: Record<string, string | number> = {},
-  ...children: (Node | string)[]
-): SVGElementTagNameMap[K] {
-  const el = document.createElementNS(SVG_NS, tag);
-  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
-  el.append(...children);
-  return el;
 }
 
 function defaultSeed(): bigint {
@@ -60,13 +43,16 @@ export interface AppHandle {
   ready: Promise<void>;
 }
 
-export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions = {}): AppHandle {
+export function mountApp(root: HTMLElement, engine: Engine, pvp: PvpClient, options: AppOptions = {}): AppHandle {
   const cpuDelayMs = options.cpuDelayMs ?? 400;
   const randomFn = options.random ?? Math.random;
   const seedFn = options.seed ?? defaultSeed;
 
-  let state: State | null = null;
+  let state: BoardState | null = null;
+  let view: Perspective = CPU_MATCH;
+  let pvpStatus: PvpStatus | null = null;
   let busy = false;
+  let clockTimer: ReturnType<typeof setInterval> | undefined;
   let gameToken = 0;
   let cpuLevel: 0 | 1 | 2 = 1;
   let guide = false;
@@ -79,6 +65,27 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
   const elResult = h("div", { id: "result", class: "result", hidden: "" });
   const elHistory = h("ol", { id: "history", class: "history" });
 
+  const elPvpMessage = h("span", { id: "pvp-message" });
+  const elPvpRatings = h("span", { id: "pvp-ratings" });
+  const elClock = h("strong", { id: "clock", class: "clock" });
+  const btnCancel = h("button", { id: "pvp-cancel", type: "button" }, "キャンセル");
+  const btnResign = h("button", { id: "pvp-resign", type: "button" }, "投了");
+  const elPvp = h(
+    "div",
+    { id: "pvp", class: "panel pvp", hidden: "" },
+    elPvpMessage,
+    elPvpRatings,
+    elClock,
+    btnCancel,
+    btnResign,
+  );
+
+  const selMode = h(
+    "select",
+    { id: "mode" },
+    h("option", { value: "cpu", selected: "" }, "CPU 戦"),
+    h("option", { value: "pvp" }, "対人戦"),
+  );
   const selLevel = h(
     "select",
     { id: "level" },
@@ -91,6 +98,8 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
     h("option", { value: "cpu" }, "CPU"),
     h("option", { value: "random", selected: "" }, "ランダム"),
   );
+  const lblLevel = h("label", {}, "CPU ", selLevel);
+  const lblFirst = h("label", {}, "先攻 ", selFirst);
   const chkGuide = h("input", { id: "guide", type: "checkbox" });
   const btnNew = h("button", { id: "new-game", type: "button", class: "primary" }, "新しいゲーム");
   const btnSettings = h(
@@ -101,8 +110,9 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
   const elSettings = h(
     "section",
     { id: "settings", class: "settings" },
-    h("label", {}, "CPU ", selLevel),
-    h("label", {}, "先攻 ", selFirst),
+    h("label", {}, "モード ", selMode),
+    lblLevel,
+    lblFirst,
     h("label", { class: "check" }, chkGuide, " 補助輪"),
     btnNew,
   );
@@ -122,6 +132,7 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
       h(
         "div",
         { class: "right" },
+        elPvp,
         elStatus,
         elResult,
         h("div", { class: "panel" }, h("h2", {}, "手札"), elHand),
@@ -131,79 +142,8 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
     ),
   );
 
-  function renderBoard(st: State, preview: LegalMove | null) {
-    const svg = s("svg", {
-      viewBox: `${-R - 1.6} ${-R - 1.2} ${2 * R + 2.8} ${2 * R + 2.8}`,
-      role: "img",
-      "aria-label": "盤面",
-      id: "board-svg",
-    });
-    const grid = s("g", { class: "grid" });
-    for (let k = -R; k <= R; k++) {
-      const cls = k % 5 === 0 ? "major" : "minor";
-      grid.append(s("line", { x1: k, y1: -R, x2: k, y2: R, class: cls }));
-      grid.append(s("line", { x1: -R, y1: k, x2: R, y2: k, class: cls }));
-    }
-    svg.append(s("rect", { x: -R, y: -R, width: 2 * R, height: 2 * R, class: "frame" }), grid);
-    svg.append(s("line", { x1: -R, y1: 0, x2: R, y2: 0, class: "axis" }));
-    svg.append(s("line", { x1: 0, y1: -R, x2: 0, y2: R, class: "axis" }));
-    for (let k = -R; k <= R; k += 2) {
-      if (k === 0) continue;
-      svg.append(s("text", { x: k, y: 0.75, class: "tick", "text-anchor": "middle" }, String(k)));
-      svg.append(s("text", { x: -0.25, y: -k + 0.2, class: "tick", "text-anchor": "end" }, String(k)));
-    }
-    svg.append(s("text", { x: R + 0.9, y: 0.25, class: "axis-label" }, "x"));
-    svg.append(s("text", { x: 0.3, y: -R - 0.5, class: "axis-label" }, "y"));
-    svg.append(s("text", { x: -0.3, y: 0.75, class: "tick", "text-anchor": "end" }, "0"));
-
-    const claims = s("g", { class: "claims" });
-    for (const c of st.claims) {
-      claims.append(
-        s("path", {
-          d: c.rings.map(toPath).join(" "),
-          "fill-rule": "evenodd",
-          fill: COLORS[c.owner],
-          "fill-opacity": 0.3,
-          stroke: "none",
-        }),
-      );
-    }
-    svg.append(claims);
-
-    const segs = s("g", { class: "segments" });
-    st.segments.forEach((sg, k) => {
-      const last = k === st.segments.length - 1;
-      const line = s("line", {
-        x1: sg.x1,
-        y1: -sg.y1,
-        x2: sg.x2,
-        y2: -sg.y2,
-        stroke: COLORS[sg.owner],
-        "stroke-width": last ? 0.28 : 0.14,
-        "stroke-linecap": "round",
-      });
-      line.append(s("title", {}, `${sg.owner === HUMAN ? "あなた" : "CPU"}: ${sg.label}`));
-      segs.append(line);
-    });
-    svg.append(segs);
-
-    if (preview) {
-      svg.append(
-        s("line", {
-          x1: preview.x1,
-          y1: -preview.y1,
-          x2: preview.x2,
-          y2: -preview.y2,
-          class: "preview",
-          stroke: COLORS[HUMAN],
-        }),
-      );
-    }
-    elBoard.replaceChildren(svg);
-  }
-
-  function cardEl(st: State, idx: number, enabled: boolean): HTMLButtonElement {
-    const c = st.hands[HUMAN][idx];
+  function cardEl(st: BoardState, idx: number, enabled: boolean): HTMLButtonElement {
+    const c = st.hands[view.seat][idx];
     const pos = sel.cards.indexOf(idx);
     const red = c.suit === "♥" || c.suit === "♦";
     const btn = h(
@@ -221,14 +161,14 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
     if (pos >= 0) btn.append(h("span", { class: "badge" }, pos === 0 ? "a" : "b"));
     btn.addEventListener("click", () => {
       sel.cards = toggleCardSelection(sel.cards, idx);
-      render();
+      render(state!);
     });
     return btn;
   }
 
-  function renderEquationBuilder(st: State, off: boolean) {
-    const va = sel.cards.length > 0 ? st.hands[HUMAN][sel.cards[0]].value : null;
-    const vb = sel.cards.length > 1 ? st.hands[HUMAN][sel.cards[1]].value : null;
+  function renderEquationBuilder(st: BoardState, off: boolean) {
+    const va = sel.cards.length > 0 ? st.hands[view.seat][sel.cards[0]].value : null;
+    const vb = sel.cards.length > 1 ? st.hands[view.seat][sel.cards[1]].value : null;
     const swapped = sel.form === 2;
     const recip = sel.form === 1;
 
@@ -246,7 +186,7 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
     );
     axisBtn.addEventListener("click", () => {
       sel.form = toggleAxis(sel.form);
-      render();
+      render(state!);
     });
 
     const signBtn = (which: "sa" | "sb", zero: boolean) => {
@@ -264,7 +204,7 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
       );
       b.addEventListener("click", () => {
         sel[which] = cur > 0 ? -1 : 1;
-        render();
+        render(state!);
       });
       return b;
     };
@@ -284,7 +224,7 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
     );
     recipBtn.addEventListener("click", () => {
       sel.form = toggleReciprocal(sel.form);
-      render();
+      render(state!);
     });
 
     const bSlot = h("span", { class: `eq-slot${vb !== null ? " filled" : ""}` }, vb === null ? "b" : String(vb));
@@ -302,7 +242,7 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
     );
   }
 
-  function renderControls(st: State, move: LegalMove | null, myTurn: boolean) {
+  function renderControls(st: BoardState, move: LegalMove | null, myTurn: boolean) {
     const off = !myTurn || busy;
     const info = previewInfo(sel.cards.length, move);
     const play = h(
@@ -318,62 +258,97 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
     );
   }
 
-  function renderStatus(st: State) {
+  function renderStatus(st: BoardState) {
     const turnNo = Math.min(st.turn + 1, st.rules.turns);
+    const [mine, theirs] = scoresOf(st, view);
     elStatus.replaceChildren(
       h(
         "div",
         { class: "scores" },
-        h("div", { class: "score me" }, h("span", {}, "あなた"), h("strong", { id: "score0" }, fmt(st.scores[0]))),
-        h("div", { class: "score cpu" }, h("span", {}, "CPU"), h("strong", { id: "score1" }, fmt(st.scores[1]))),
+        h("div", { class: "score me" }, h("span", {}, "あなた"), h("strong", { id: "score0" }, fmt(mine))),
+        h("div", { class: "score cpu" }, h("span", {}, view.opponent), h("strong", { id: "score1" }, fmt(theirs))),
       ),
       h(
         "div",
         { class: "meta" },
         h("span", { id: "turn" }, `ターン ${turnNo} / ${st.rules.turns}`),
         h("span", {}, `山札 ${st.deckCount} 枚`),
-        h("span", { id: "turn-text", class: st.current === CPU && !st.over ? "cpu-turn" : "" }, turnLabel(st, busy)),
+        h(
+          "span",
+          { id: "turn-text", class: st.current !== view.seat && !st.over ? "cpu-turn" : "" },
+          turnLabel(st, view, busy && pvpStatus === null),
+        ),
       ),
     );
   }
 
-  function renderResult(st: State) {
+  function renderResult(st: BoardState) {
     if (!st.over) {
       elResult.hidden = true;
       return;
     }
-    const res = resultSummary(st);
+    const res = resultSummary(st, view);
     elResult.hidden = false;
     elResult.textContent = res.text;
     elResult.className = res.cls;
   }
 
-  function renderHands(st: State, myTurn: boolean) {
+  function renderHands(st: BoardState, myTurn: boolean) {
     const canPick = myTurn && !busy;
-    elHand.replaceChildren(...st.hands[HUMAN].map((_, k) => cardEl(st, k, canPick)));
+    elHand.replaceChildren(...st.hands[view.seat].map((_, k) => cardEl(st, k, canPick)));
   }
 
-  function renderHistory(st: State) {
-    const items = [...st.history].reverse().map((e) => h("li", { class: `p${e.player}` }, historyLine(e)));
+  function renderHistory(st: BoardState) {
+    const items = [...st.history]
+      .reverse()
+      .map((e) => h("li", { class: `p${relativeSeat(e.player, view)}` }, historyLine(e, view)));
     elHistory.replaceChildren(...items);
   }
 
-  function render() {
-    const st = state;
-    window.__tgState = st!;
-    const myTurn = !st!.over && st!.current === HUMAN;
-    const move = myTurn ? findMove(st!, sel) : null;
-    renderBoard(st!, guide ? move : null);
-    renderStatus(st!);
-    renderResult(st!);
-    renderHands(st!, myTurn);
-    renderControls(st!, move, myTurn);
-    renderHistory(st!);
+  function renderPvp() {
+    elPvp.hidden = pvpStatus === null;
+    const unmatched = pvpStatus !== null && matchOf(pvpStatus) === null;
+    elStatus.hidden = unmatched;
+    elControls.hidden = unmatched;
+    const inProgress = pvpStatus?.phase === "searching" || pvpStatus?.phase === "playing";
+    btnNew.disabled = inProgress;
+    selMode.disabled = inProgress;
+    if (!pvpStatus) return;
+    const panel = pvpPanel(pvpStatus);
+    elPvpMessage.textContent = panel.message;
+    elPvpMessage.className = panel.alert ? "alert" : "";
+    elPvpRatings.textContent = panel.ratings;
+    btnCancel.hidden = !panel.canCancel;
+    btnResign.hidden = !panel.canResign;
+    renderClock();
   }
 
-  function setState(st: State) {
+  function renderClock() {
+    elClock.textContent = pvpStatus?.phase === "playing" ? clockText(pvpStatus.deadline, Date.now()) : "";
+  }
+
+  function canAct(st: BoardState): boolean {
+    const online = pvpStatus === null || (pvpStatus.phase === "playing" && pvpStatus.online);
+    return online && !st.over && st.current === view.seat;
+  }
+
+  function render(st: BoardState) {
+    window.__tgState = st;
+    window.__tgSeat = view.seat;
+    const myTurn = canAct(st);
+    const move = myTurn ? findMove(st, sel, view.seat) : null;
+    elBoard.replaceChildren(boardSvg(st, guide ? move : null, view));
+    renderPvp();
+    renderStatus(st);
+    renderResult(st);
+    renderHands(st, myTurn);
+    renderControls(st, move, myTurn);
+    renderHistory(st);
+  }
+
+  function setState(st: BoardState) {
     state = st;
-    render();
+    render(st);
   }
 
   function reportError(e: unknown) {
@@ -385,7 +360,7 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
   async function runCpuIfNeeded(token: number) {
     while (token === gameToken && state && !state.over && state.current === CPU) {
       busy = true;
-      render();
+      render(state!);
       await new Promise((r) => setTimeout(r, cpuDelayMs));
       if (token !== gameToken) return;
       try {
@@ -396,14 +371,21 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
         setState(st);
       } catch (e) {
         busy = false;
-        render();
+        render(state!);
         reportError(e);
         return;
       }
     }
   }
 
-  async function onPlay(move: LegalMove) {
+  function onPlay(move: LegalMove) {
+    if (pvpStatus === null) return playAgainstCpu(move);
+    busy = true;
+    render(state!);
+    pvp.play(state!.turn, move.id);
+  }
+
+  async function playAgainstCpu(move: LegalMove) {
     busy = true;
     const token = gameToken;
     try {
@@ -414,17 +396,49 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
       setState(st);
     } catch (e) {
       busy = false;
-      render();
+      render(state!);
       reportError(e);
       return;
     }
     await runCpuIfNeeded(token);
   }
 
-  async function startGame() {
+  function applyPvpStatus(status: PvpStatus) {
+    const match = matchOf(status);
+    const next = boardStateOf(match);
+    if (next.turn !== state?.turn) sel = freshSelection();
+    pvpStatus = status;
+    view = perspectiveOf(match);
+    busy = false;
+    clearInterval(clockTimer);
+    if (status.phase === "playing") clockTimer = setInterval(renderClock, CLOCK_INTERVAL_MS);
+    setState(next);
+  }
+
+  function onPvpEvent(event: PvpEvent) {
+    if (event.type === "status") {
+      applyPvpStatus(event.status);
+      return;
+    }
+    busy = false;
+    render(state!);
+    reportError(rejectionText(event.code));
+  }
+
+  function startPvp(): Promise<void> {
+    setSettingsOpen(false);
+    gameToken++;
+    guide = chkGuide.checked;
+    sel = freshSelection();
+    return pvp.search();
+  }
+
+  async function startCpuGame() {
     setSettingsOpen(false);
     const token = ++gameToken;
     busy = true;
+    pvpStatus = null;
+    renderPvp();
     cpuLevel = Number(selLevel.value) as 0 | 1 | 2;
     guide = chkGuide.checked;
     const first = resolveFirst(selFirst.value, randomFn());
@@ -432,6 +446,7 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
       const st = await engine.newGame(seedFn(), first);
       if (token !== gameToken) return;
       sel = freshSelection();
+      view = CPU_MATCH;
       busy = false;
       setState(st);
     } catch (e) {
@@ -443,14 +458,29 @@ export function mountApp(root: HTMLElement, engine: Engine, options: AppOptions 
   }
 
   btnSettings.addEventListener("click", () => setSettingsOpen(!elSettings.classList.contains("open")));
-  btnNew.addEventListener("click", () => void startGame());
+  btnNew.addEventListener("click", () => void (selMode.value === "pvp" ? startPvp() : startCpuGame()));
+  btnCancel.addEventListener("click", () => pvp.leave());
+  btnResign.addEventListener("click", () => {
+    if (window.confirm("投了しますか？")) pvp.resign();
+  });
+  selMode.addEventListener("change", () => {
+    const online = selMode.value === "pvp";
+    lblLevel.hidden = online;
+    lblFirst.hidden = online;
+    btnNew.textContent = online ? "対戦相手を探す" : "新しいゲーム";
+  });
+  pvp.subscribe(onPvpEvent);
 
-  return { ready: startGame() };
+  return { ready: startCpuGame() };
 }
 
-export function boot(root: HTMLElement, engineFactory: () => Promise<Engine> = createEngine): Promise<void> {
+export function boot(
+  root: HTMLElement,
+  engineFactory: () => Promise<Engine> = createEngine,
+  pvpFactory: () => PvpClient = createPvpClient,
+): Promise<void> {
   return engineFactory().then(
-    (engine) => mountApp(root, engine).ready,
+    (engine) => mountApp(root, engine, pvpFactory()).ready,
     (e) => {
       const el = document.createElement("div");
       el.id = "result";

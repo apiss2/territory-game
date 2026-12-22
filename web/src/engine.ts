@@ -1,7 +1,5 @@
-import type { State } from "./state.js";
+import type { BoardState, State } from "./state.js";
 import type { WorkerPayload, WorkerRequest, WorkerResponse } from "./worker-handler.js";
-
-export type { Card, Claim, HistoryEntry, LegalMove, Segment, State } from "./state.js";
 
 export interface Engine {
   newGame(seed: bigint | number, first: 0 | 1): Promise<State>;
@@ -120,7 +118,8 @@ export class WorkerEngine implements Engine {
 declare global {
   interface Window {
     __tgBridge?: (cmd: string) => Promise<string>;
-    __tgState?: State;
+    __tgState?: BoardState;
+    __tgSeat?: 0 | 1;
   }
 }
 
