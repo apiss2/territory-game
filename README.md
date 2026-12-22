@@ -35,7 +35,7 @@ npm run dev
 ```sh
 cargo test --release
 cargo run --release -p tg-cli -- selfplay 20 2 1
-cargo build --release -p tg-cli && node tests/ui/run.mjs
+node tests/ui/run.mjs
 cd web && npm run test:coverage
 cd web && npm run test:mutation
 cd web && npm run format

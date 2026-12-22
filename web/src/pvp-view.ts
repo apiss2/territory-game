@@ -1,15 +1,16 @@
-import type { PvpStatus } from "./pvp-client.js";
+import { button, h } from "./dom.js";
 import type { Division, EndReason, MatchStateMessage, RatingView } from "./protocol.js";
+import type { PvpStatus } from "./pvp-client.js";
 import type { BoardState } from "./state.js";
-import type { Perspective } from "./view-model.js";
+import { Perspective } from "./view-model.js";
 
-export interface PvpPanel {
+interface PanelText {
   message: string;
-  ratings: string;
-  canCancel: boolean;
-  canResign: boolean;
-  alert: boolean;
+  ratings?: string;
+  alert?: boolean;
 }
+
+const CLOCK_INTERVAL_MS = 250;
 
 const DIVISION_NAMES: Record<Division, string> = { plain: "補助輪なし", assisted: "補助輪あり" };
 
@@ -18,6 +19,14 @@ const REJECTIONS: Record<string, string> = {
   not_your_turn: "あなたの手番ではありません",
   illegal_move: "その線は引けません",
   game_over: "対局は終了しています",
+};
+
+const END_TEXT: Record<EndReason, { won: string; lost: string }> = {
+  score: { won: "対局終了", lost: "対局終了" },
+  resign: { won: "相手が投了しました", lost: "投了しました" },
+  timeout: { won: "相手の時間切れです", lost: "時間切れです" },
+  disconnect: { won: "相手の接続が切れました", lost: "接続が切れました" },
+  void: { won: "無効試合になりました", lost: "無効試合になりました" },
 };
 
 const EMPTY: BoardState = {
@@ -46,7 +55,7 @@ export function matchOf(status: PvpStatus): MatchStateMessage | null {
 }
 
 export function perspectiveOf(match: MatchStateMessage | null): Perspective {
-  return { seat: match?.seat ?? 0, opponent: "相手" };
+  return new Perspective(match?.seat ?? 0, "相手");
 }
 
 export function boardStateOf(match: MatchStateMessage | null): BoardState {
@@ -65,74 +74,72 @@ export function clockText(deadline: number, now: number): string {
   return `残り ${Math.ceil(Math.max(0, deadline - now) / 1000)} 秒`;
 }
 
-function rate({ rating }: RatingView): string {
-  return String(Math.round(rating));
+function rate({ rating }: RatingView): number {
+  return Math.round(rating);
 }
 
-function pairText(match: MatchStateMessage): string {
-  const { players, seat } = match;
-  return `${DIVISION_NAMES[match.division]}　あなた ${rate(players[seat])}　相手 ${rate(players[1 - seat])}`;
+function changeText({ players, seat, division }: MatchStateMessage, ratings: [RatingView, RatingView]): string {
+  const [before, after] = [rate(players[seat]), rate(ratings[seat])];
+  const diff = `${after >= before ? "+" : ""}${after - before}`;
+  return `${DIVISION_NAMES[division]}のレート ${before} → ${after}（${diff}）`;
 }
 
-function changeText(match: MatchStateMessage, ratings: [RatingView, RatingView]): string {
-  const before = Math.round(match.players[match.seat].rating);
-  const after = Math.round(ratings[match.seat].rating);
-  const diff = after - before;
-  return `${DIVISION_NAMES[match.division]}のレート ${before} → ${after}（${diff >= 0 ? "+" : ""}${diff}）`;
-}
-
-function endText(reason: EndReason, won: boolean): string {
-  switch (reason) {
-    case "score":
-      return "対局終了";
-    case "resign":
-      return won ? "相手が投了しました" : "投了しました";
-    case "timeout":
-      return won ? "相手の時間切れです" : "時間切れです";
-    case "disconnect":
-      return won ? "相手の接続が切れました" : "接続が切れました";
-    case "void":
-      return "無効試合になりました";
+export function panelText(status: PvpStatus): PanelText {
+  switch (status.phase) {
+    case "idle":
+      return { message: "対戦相手を探して対局を始めます" };
+    case "searching": {
+      const { division, standing } = status;
+      const ratings = `${DIVISION_NAMES[division]}${standing ? `のレート ${rate(standing)}` : ""}`;
+      return { message: "対戦相手を探しています…", ratings };
+    }
+    case "playing": {
+      const { players, seat, division, connected } = status.match;
+      const ratings = `${DIVISION_NAMES[division]}　あなた ${rate(players[seat])}　相手 ${rate(players[1 - seat])}`;
+      if (!status.online) return { message: "再接続しています…", ratings, alert: true };
+      if (!connected[1 - seat]) return { message: "相手の接続を待っています…", ratings, alert: true };
+      return { message: "対局中", ratings };
+    }
+    case "finished": {
+      const { winner, reason, ratings } = status.match.result!;
+      const { won, lost } = END_TEXT[reason];
+      return { message: winner === status.match.seat ? won : lost, ratings: changeText(status.match, ratings) };
+    }
+    case "failed":
+      return { message: status.message, alert: true };
   }
 }
 
-function playingText(match: MatchStateMessage, online: boolean): string {
-  if (!online) return "再接続しています…";
-  return match.connected[1 - match.seat] ? "対局中" : "相手の接続を待っています…";
-}
+export class PvpPanel {
+  private readonly message = h("span", { id: "pvp-message" });
+  private readonly ratings = h("span", { id: "pvp-ratings" });
+  private readonly clock = h("strong", { id: "clock", class: "clock" });
+  private readonly cancel: HTMLButtonElement;
+  private readonly resign: HTMLButtonElement;
+  private timer: ReturnType<typeof setInterval> | undefined;
+  readonly element: HTMLElement;
 
-const QUIET = { ratings: "", canCancel: false, canResign: false, alert: false };
+  constructor(onCancel: () => void, onResign: () => void) {
+    this.cancel = button({ id: "pvp-cancel", click: onCancel }, "キャンセル");
+    this.resign = button({ id: "pvp-resign", click: onResign }, "投了");
+    const children = [this.message, this.ratings, this.clock, this.cancel, this.resign];
+    this.element = h("div", { id: "pvp", class: "panel pvp", hidden: true }, ...children);
+  }
 
-export function pvpPanel(status: PvpStatus): PvpPanel {
-  switch (status.phase) {
-    case "idle":
-      return { ...QUIET, message: "対戦相手を探して対局を始めます" };
-    case "searching":
-      return {
-        ...QUIET,
-        message: "対戦相手を探しています…",
-        ratings: `${DIVISION_NAMES[status.division]}${status.standing ? `のレート ${rate(status.standing)}` : ""}`,
-        canCancel: true,
-      };
-    case "playing": {
-      const message = playingText(status.match, status.online);
-      return {
-        message,
-        ratings: pairText(status.match),
-        canCancel: false,
-        canResign: status.online,
-        alert: message !== "対局中",
-      };
-    }
-    case "finished": {
-      const result = status.match.result!;
-      return {
-        ...QUIET,
-        message: endText(result.reason, result.winner === status.match.seat),
-        ratings: changeText(status.match, result.ratings),
-      };
-    }
-    case "failed":
-      return { ...QUIET, message: status.message, alert: true };
+  show(status: PvpStatus | null): void {
+    clearInterval(this.timer);
+    this.element.hidden = status === null;
+    if (!status) return;
+    const { message, ratings = "", alert } = panelText(status);
+    this.message.textContent = message;
+    this.message.className = alert ? "alert" : "";
+    this.ratings.textContent = ratings;
+    this.cancel.hidden = status.phase !== "searching";
+    this.resign.hidden = !(status.phase === "playing" && status.online);
+    this.clock.textContent = "";
+    if (status.phase !== "playing") return;
+    const tick = () => (this.clock.textContent = clockText(status.deadline, Date.now()));
+    tick();
+    this.timer = setInterval(tick, CLOCK_INTERVAL_MS);
   }
 }

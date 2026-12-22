@@ -1,95 +1,57 @@
-use std::fmt::Write;
-
-pub fn esc(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('"');
-    for ch in s.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => {
-                let _ = write!(out, "\\u{:04x}", c as u32);
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
-pub fn num(v: f64) -> String {
-    if !v.is_finite() {
-        return "null".into();
-    }
-    let s = format!("{:.6}", v);
-    let s = s.trim_end_matches('0').trim_end_matches('.');
-    if s == "-0" {
-        "0".into()
-    } else {
-        s.to_string()
-    }
-}
-
-pub struct Obj(String, bool);
+#[derive(Default)]
+pub struct Obj(String);
 
 impl Obj {
-    pub fn new() -> Obj {
-        Obj(String::from("{"), false)
-    }
-
     pub fn raw(mut self, key: &str, value: impl AsRef<str>) -> Obj {
-        if self.1 {
+        if !self.0.is_empty() {
             self.0.push(',');
         }
-        self.0.push_str(&esc(key));
-        self.0.push(':');
-        self.0.push_str(value.as_ref());
-        self.1 = true;
+        self.0 += &format!("{}:{}", esc(key), value.as_ref());
         self
     }
 
     pub fn str(self, key: &str, value: &str) -> Obj {
-        let v = esc(value);
-        self.raw(key, v)
+        self.raw(key, esc(value))
     }
 
-    pub fn int(self, key: &str, value: i64) -> Obj {
-        self.raw(key, value.to_string())
+    pub fn int(self, key: &str, value: impl Into<i64>) -> Obj {
+        self.raw(key, value.into().to_string())
     }
 
     pub fn num(self, key: &str, value: f64) -> Obj {
         self.raw(key, num(value))
     }
 
-    pub fn bool(self, key: &str, value: bool) -> Obj {
-        self.raw(key, if value { "true" } else { "false" })
-    }
-
-    pub fn end(mut self) -> String {
-        self.0.push('}');
-        self.0
+    pub fn end(self) -> String {
+        format!("{{{}}}", self.0)
     }
 }
 
-impl Default for Obj {
-    fn default() -> Self {
-        Obj::new()
-    }
-}
-
-pub fn arr<I: IntoIterator<Item = String>>(items: I) -> String {
-    let mut s = String::from("[");
-    for (k, it) in items.into_iter().enumerate() {
-        if k > 0 {
-            s.push(',');
+pub fn esc(s: &str) -> String {
+    let mut out = String::from("\"");
+    for ch in s.chars() {
+        match ch {
+            '"' | '\\' => out.extend(['\\', ch]),
+            c if c < ' ' => out += &format!("\\u{:04x}", c as u32),
+            c => out.push(c),
         }
-        s.push_str(&it);
     }
-    s.push(']');
-    s
+    out + "\""
+}
+
+pub fn num(v: f64) -> String {
+    if !v.is_finite() {
+        return "null".into();
+    }
+    let s = format!("{v:.6}");
+    match s.trim_end_matches('0').trim_end_matches('.') {
+        "-0" => "0".into(),
+        trimmed => trimmed.into(),
+    }
+}
+
+pub fn arr(items: impl IntoIterator<Item = String>) -> String {
+    format!("[{}]", items.into_iter().collect::<Vec<_>>().join(","))
 }
 
 #[cfg(test)]
@@ -98,7 +60,10 @@ mod tests {
 
     #[test]
     fn escape_and_number_formatting() {
-        assert_eq!(esc("a\"b\\c\n\r\t\x01"), "\"a\\\"b\\\\c\\n\\r\\t\\u0001\"");
+        assert_eq!(
+            esc("a\"b\\c\n\r\t\x01"),
+            "\"a\\\"b\\\\c\\u000a\\u000d\\u0009\\u0001\""
+        );
         assert_eq!(num(f64::NAN), "null");
         assert_eq!(num(f64::INFINITY), "null");
         assert_eq!(num(-0.0), "0");
@@ -106,12 +71,11 @@ mod tests {
         assert_eq!(num(2.0), "2");
         let s = Obj::default()
             .str("a", "x")
-            .int("b", -3)
+            .int("b", -3i64)
             .num("c", 1.25)
-            .bool("d", true)
-            .bool("e", false)
+            .raw("d", "true")
             .end();
-        assert_eq!(s, r#"{"a":"x","b":-3,"c":1.25,"d":true,"e":false}"#);
+        assert_eq!(s, r#"{"a":"x","b":-3,"c":1.25,"d":true}"#);
         assert_eq!(arr(["1".to_string(), "2".to_string()]), "[1,2]");
     }
 }

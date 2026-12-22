@@ -1,153 +1,39 @@
-import { createRequire } from "node:module";
-import http from "node:http";
+import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { runInBrowser } from "../e2e/browser.mjs";
+import { Player } from "../e2e/player.mjs";
+import { startLocalWeb } from "../e2e/servers.mjs";
 
-const require = createRequire(import.meta.url);
-const { chromium } = require("/opt/npm-tools/node_modules/playwright");
+const outDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "out");
+const RESULTS = { 0: "あなたの勝ち", 1: "CPU の勝ち", [-1]: "引き分け" };
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const webDir = path.join(root, "web");
-const outDir = path.join(root, "tests/ui/out");
-fs.mkdirSync(outDir, { recursive: true });
+const greedy = ({ legal }) => legal.reduce((a, b) => (b.gain > a.gain ? b : a));
 
-const MIME = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript",
-  ".css": "text/css",
-  ".map": "application/json",
-  ".wasm": "application/wasm",
-};
-
-const server = http.createServer((req, res) => {
-  const p = decodeURIComponent(new URL(req.url, "http://x").pathname);
-  const file = path.join(webDir, p === "/" ? "index.html" : p);
-  if (!file.startsWith(webDir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
-    res.writeHead(404).end("not found");
-    return;
-  }
-  res.writeHead(200, { "content-type": MIME[path.extname(file)] ?? "application/octet-stream" });
-  fs.createReadStream(file).pipe(res);
-});
-await new Promise((r) => server.listen(0, "127.0.0.1", r));
-const port = server.address().port;
-
-const child = spawn(path.join(root, "target/release/tg"), ["bridge"], { stdio: ["pipe", "pipe", "inherit"] });
-let buf = "";
-const waiters = [];
-child.stdout.on("data", (d) => {
-  buf += d.toString();
-  let k;
-  while ((k = buf.indexOf("\n")) >= 0) {
-    const line = buf.slice(0, k);
-    buf = buf.slice(k + 1);
-    waiters.shift()?.(line);
-  }
-});
-let chain = Promise.resolve();
-const bridge = (cmd) => {
-  const p = chain.then(
-    () =>
-      new Promise((resolve) => {
-        waiters.push(resolve);
-        child.stdin.write(cmd + "\n");
-      }),
-  );
-  chain = p.catch(() => {});
-  return p;
-};
-
-const errors = [];
-const browser = await chromium.launch();
-let exitCode = 0;
-try {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  page.on("console", (m) => {
-    if (m.type() === "error") errors.push(`console: ${m.text()}`);
-  });
-  page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
-  await page.exposeFunction("__tgBridge", (cmd) => bridge(cmd));
-  await page.goto(`http://127.0.0.1:${port}/index.html?engine=bridge`);
-
-  await page.selectOption("#level", "1");
-  await page.selectOption("#first", "me");
-  await page.click("#new-game");
-  await page.waitForFunction(() => window.__tgState && window.__tgState.turn === 0 && !window.__tgState.over);
+async function playCpuGame(player) {
+  const { page } = player;
   const shot = (name) => page.screenshot({ path: path.join(outDir, name) });
+  await player.startCpuGame(1);
+  await player.playCpuUntil(0, greedy);
   await shot("01-start.png");
-
-  let moves = 0;
-  let midShot = false;
-  while (true) {
-    const st = await page.evaluate(() => window.__tgState);
-    if (st.over) break;
-    if (st.current !== 0) {
-      await page.waitForFunction(() => window.__tgState.over || window.__tgState.current === 0, null, {
-        timeout: 15000,
-      });
-      continue;
-    }
-    if (st.legal.length === 0) throw new Error("人間の手番なのに合法手がありません");
-    const m = st.legal.reduce((a, b) => (b.gain > a.gain ? b : a));
-    const hand = st.hands[0];
-
-    await page.click(`#hand .card[data-idx="${m.i}"]`);
-    await page.click(`#hand .card[data-idx="${m.j}"]`);
-    if (m.form === 2) await page.click("#axis-toggle");
-    else if (m.form === 1) await page.click("#recip-toggle");
-    for (const [key, sign, card] of [
-      ["sa", m.sa, hand[m.i]],
-      ["sb", m.sb, hand[m.j]],
-    ]) {
-      if (card.value === 0) continue;
-      const cur = await page.getAttribute(`#${key}-toggle`, "data-sign");
-      if (Number(cur) !== sign) await page.click(`#${key}-toggle`);
-    }
-
-    if (await page.isDisabled("#play-btn")) throw new Error("「線を引く」が無効のままです");
-
-    if (moves === 3 && !midShot) {
-      await shot("02-preview.png");
-      midShot = true;
-    }
-
-    const turn0 = st.turn;
-    await page.click("#play-btn");
-    await page.waitForFunction((t) => window.__tgState.turn > t || window.__tgState.over, turn0);
-    moves++;
-    if (moves === 4) {
-      await page.waitForFunction(() => window.__tgState.over || window.__tgState.current === 0, null, {
-        timeout: 15000,
-      });
-      await shot("03-midgame.png");
-    }
-  }
-
-  const fin = await page.evaluate(() => window.__tgState);
-  const resultText = (await page.textContent("#result")).trim();
+  const mid = await player.playCpuUntil(6, greedy);
+  await player.select(greedy(mid), mid.hands[0]);
+  await shot("02-preview.png");
+  await page.click("#play-btn");
+  await player.playCpuUntil(8, greedy);
+  await shot("03-midgame.png");
+  const { turn, rules, scores, winner } = await player.playCpuUntil(mid.rules.turns, greedy);
+  const result = (await page.textContent("#result")).trim();
   await shot("04-final.png");
-  console.log(
-    `自分の着手数: ${moves}, 終了ターン: ${fin.turn}, スコア: ${fin.scores.join(" - ")}, winner=${fin.winner}`,
-  );
-  console.log(`勝敗表示: ${resultText}`);
-  if (!/あなたの勝ち|CPU の勝ち|引き分け/.test(resultText)) throw new Error("勝敗表示がありません");
-  const expected = fin.winner === 0 ? "あなたの勝ち" : fin.winner === 1 ? "CPU の勝ち" : "引き分け";
-  if (!resultText.includes(expected)) throw new Error(`勝敗表示が winner と不一致: ${resultText}`);
-
+  assert.equal(turn, rules.turns);
+  assert.ok(result.startsWith(RESULTS[winner]), result);
   await page.setViewportSize({ width: 420, height: 900 });
   await shot("05-narrow.png");
-
-  if (errors.length) throw new Error("ブラウザエラー:\n" + errors.join("\n"));
-  console.log("OK");
-} catch (e) {
-  console.error("FAIL:", e);
-  if (errors.length) console.error(errors.join("\n"));
-  exitCode = 1;
-} finally {
-  await browser.close();
-  child.kill();
-  server.close();
+  assert.deepEqual(player.errors, []);
+  console.log(`OK スコア: ${scores.join(" - ")}, ${result}`);
 }
-process.exit(exitCode);
+
+fs.mkdirSync(outDir, { recursive: true });
+const web = await startLocalWeb();
+await runInBrowser(async (browser) => playCpuGame(await Player.open(browser, "cpu", web)), { cleanUp: web.stop });

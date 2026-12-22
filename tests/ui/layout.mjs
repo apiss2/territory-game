@@ -1,15 +1,8 @@
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { Player } from "../e2e/player.mjs";
-import { freePort, startWeb } from "../e2e/servers.mjs";
+import { runInBrowser } from "../e2e/browser.mjs";
+import { Player, anyMove } from "../e2e/player.mjs";
+import { startLocalWeb } from "../e2e/servers.mjs";
 import { assertLayout, layoutIssues } from "./layout-rules.mjs";
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const { chromium } = createRequire(path.join(here, "../../server/package.json"))("playwright");
-const BROWSER_CLOSE_LIMIT_MS = 3_000;
-const SEED = 424242;
 
 const BREAKAGES = [
   ["横スクロール", ".cards { width: 130vw; }"],
@@ -24,8 +17,8 @@ const BREAKAGES = [
   ["行の右に隙間がある", ".info:empty { display: block; }"],
 ];
 
-function fixRandomness(seed) {
-  crypto.getRandomValues = (buffer) => buffer.fill(BigInt(seed));
+function fixRandomness() {
+  crypto.getRandomValues = (buffer) => buffer.fill(424242n);
 }
 
 async function assertDetects(page, rule, css, scope) {
@@ -36,18 +29,6 @@ async function assertDetects(page, rule, css, scope) {
     issues.some((issue) => issue.includes(` ${rule}: `)),
     `「${rule}」を検出できません: ${issues.join("\n")}`,
   );
-}
-
-async function playUntil(player, turn) {
-  while (true) {
-    await player.page.waitForFunction(
-      () => window.__tgState.over || document.querySelector("#hand .card:not(:disabled)"),
-    );
-    const st = await player.state();
-    if (st.over || st.turn >= turn) return st;
-    await player.play(st.legal[(st.turn * 37) % st.legal.length], st.hands[0]);
-    await player.waitForTurn(st.turn + 1);
-  }
 }
 
 async function checkSettings(page) {
@@ -62,40 +43,27 @@ async function checkSettings(page) {
 
 async function run(player) {
   const { page } = player;
-  await page.selectOption("#first", "me");
-  await page.selectOption("#level", "0");
-  await page.click("#new-game");
-  await playUntil(player, 0);
+  await player.startCpuGame(0);
+  await player.playCpuUntil(0, anyMove);
   await assertLayout(page, "開始直後");
   await checkSettings(page);
-  const mid = await playUntil(player, 10);
+  const mid = await player.playCpuUntil(10, anyMove);
   const move = mid.legal.find((m) => m.form === 1);
   await player.select(move, mid.hands[0]);
   await assertLayout(page, "カード選択中");
   for (const [rule, css] of BREAKAGES) await assertDetects(page, rule, css);
   await page.click("#play-btn");
-  await playUntil(player, mid.rules.turns);
+  await player.playCpuUntil(mid.rules.turns, anyMove);
   await assertLayout(page, "終局");
   await assertDetects(page, "無効なボタンの見分けがつかない", "button:disabled { background: var(--sheet); }");
   assert.deepEqual(player.errors, []);
 }
 
-const port = await freePort();
-const stopWeb = await startWeb(port, "http://127.0.0.1:1");
-const browser = await chromium.launch();
-let failed = false;
-try {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
-  await context.addInitScript(fixRandomness, SEED);
-  const player = new Player("layout", context, await context.newPage(), { webUrl: `http://127.0.0.1:${port}` });
-  await player.load();
-  await run(player);
-  console.log("OK layout");
-} catch (e) {
-  failed = true;
-  console.error("FAIL", e);
-} finally {
-  await Promise.race([browser.close(), new Promise((r) => setTimeout(r, BROWSER_CLOSE_LIMIT_MS))]);
-  stopWeb();
-}
-process.exit(failed ? 1 : 0);
+const web = await startLocalWeb();
+await runInBrowser(
+  async (browser) => {
+    await run(await Player.open(browser, "layout", web, fixRandomness));
+    console.log("OK layout");
+  },
+  { cleanUp: web.stop },
+);

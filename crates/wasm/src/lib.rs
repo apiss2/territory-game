@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 use tg_engine::json::Obj;
-use tg_engine::{error_json, Session};
+use tg_engine::Session;
 
 struct Global {
     session: RefCell<Option<Session>>,
@@ -16,22 +16,23 @@ static G: Global = Global {
     out: RefCell::new(Vec::new()),
 };
 
-fn emit(s: String) -> u32 {
+type Reply = Result<String, String>;
+
+fn emit(reply: Reply) -> u32 {
+    let json = reply.unwrap_or_else(|e| Obj::default().str("error", &e).end());
     let mut out = G.out.borrow_mut();
-    *out = s.into_bytes();
+    *out = json.into_bytes();
     out.len() as u32
 }
 
-fn with_session(f: impl FnOnce(&mut Session) -> String) -> u32 {
-    let mut s = G.session.borrow_mut();
-    match s.as_mut() {
-        Some(sess) => emit(f(sess)),
-        None => emit(error_json("no game; call tg_new first")),
-    }
+fn with_session(f: impl FnOnce(&mut Session) -> Reply) -> u32 {
+    let mut session = G.session.borrow_mut();
+    let missing = || "no game; call tg_new first".to_string();
+    emit(session.as_mut().ok_or_else(missing).and_then(f))
 }
 
-fn or_error(result: Result<String, String>) -> String {
-    result.unwrap_or_else(|e| error_json(&e))
+fn start(session: Session, reply: impl FnOnce(&Session) -> String) -> String {
+    reply(G.session.borrow_mut().insert(session))
 }
 
 fn player_arg(player: u32) -> Result<u8, String> {
@@ -39,14 +40,13 @@ fn player_arg(player: u32) -> Result<u8, String> {
 }
 
 fn snapshot_json(s: &Session) -> String {
-    Obj::new().str("snapshot", &s.export_snapshot()).end()
+    Obj::default().str("snapshot", &s.export()).end()
 }
 
 fn import(len: usize) -> Result<Session, String> {
     let input = G.input.borrow();
-    let bytes = input.get(..len).ok_or("bad_snapshot")?;
-    let text = std::str::from_utf8(bytes).map_err(|_| "bad_snapshot")?;
-    Session::import_snapshot(text)
+    let bytes = input.get(..len).unwrap_or_default();
+    Session::import(&String::from_utf8_lossy(bytes))
 }
 
 #[no_mangle]
@@ -57,45 +57,37 @@ pub extern "C" fn tg_out_ptr() -> *const u8 {
 #[no_mangle]
 pub extern "C" fn tg_new(seed_lo: u32, seed_hi: u32, first: u32) -> u32 {
     let seed = ((seed_hi as u64) << 32) | seed_lo as u64;
-    let sess = Session::new(seed, (first & 1) as u8);
-    let json = sess.state_json();
-    *G.session.borrow_mut() = Some(sess);
-    emit(json)
-}
-
-#[no_mangle]
-pub extern "C" fn tg_state() -> u32 {
-    with_session(|s| s.state_json())
+    let session = Session::new(seed, (first & 1) as u8);
+    emit(Ok(start(session, Session::state_json)))
 }
 
 #[no_mangle]
 pub extern "C" fn tg_play(id: u32) -> u32 {
-    with_session(|s| s.play_json(id as usize))
+    with_session(|s| s.play(id as usize).map(|()| s.state_json()))
 }
 
 #[no_mangle]
 pub extern "C" fn tg_cpu(level: u32) -> u32 {
-    with_session(|s| s.cpu_json(level as u8))
+    with_session(|s| s.cpu(level as u8).map(|()| s.state_json()))
 }
 
 #[no_mangle]
 pub extern "C" fn tg_state_for(viewer: u32) -> u32 {
-    with_session(|s| or_error(player_arg(viewer).and_then(|v| s.state_json_for(v))))
+    with_session(|s| s.state_json_for(player_arg(viewer)?))
 }
 
 #[no_mangle]
 pub extern "C" fn tg_play_as(player: u32, expected_turn: u32, id: u32) -> u32 {
     with_session(|s| {
-        or_error(player_arg(player).and_then(|p| {
-            s.play_as(p, expected_turn, id as usize)?;
-            s.state_json_for(p)
-        }))
+        let player = player_arg(player)?;
+        s.play_as(player, expected_turn, id as usize)?;
+        s.state_json_for(player)
     })
 }
 
 #[no_mangle]
 pub extern "C" fn tg_export() -> u32 {
-    with_session(|s| snapshot_json(s))
+    with_session(|s| Ok(snapshot_json(s)))
 }
 
 #[no_mangle]
@@ -107,14 +99,7 @@ pub extern "C" fn tg_in_ptr(len: u32) -> *mut u8 {
 
 #[no_mangle]
 pub extern "C" fn tg_import(len: u32) -> u32 {
-    match import(len as usize) {
-        Ok(sess) => {
-            let json = snapshot_json(&sess);
-            *G.session.borrow_mut() = Some(sess);
-            emit(json)
-        }
-        Err(e) => emit(error_json(&e)),
-    }
+    emit(import(len as usize).map(|s| start(s, snapshot_json)))
 }
 
 #[cfg(test)]
@@ -130,7 +115,7 @@ mod tests {
     #[test]
     fn wasm_exports_lifecycle() {
         *G.session.borrow_mut() = None;
-        let err = read_out(tg_state());
+        let err = read_out(tg_state_for(0));
         assert!(err.contains("\"error\":"));
         let s0 = read_out(tg_new(42, 0, 0));
         assert!(s0.contains("\"turn\":0"));
@@ -156,12 +141,12 @@ mod tests {
         assert!(played.contains("\"viewer\":0") && played.contains("\"turn\":3"));
 
         assert_eq!(write_and_import(snapshot.as_bytes()), exported);
-        assert!(read_out(tg_state()).contains("\"turn\":2"));
+        assert!(read_out(tg_state_for(0)).contains("\"turn\":2"));
         let bad = "{\"error\":\"bad_snapshot\"}";
         assert_eq!(write_and_import(b"broken"), bad);
         assert_eq!(write_and_import(&[0xff, 0xfe]), bad);
         assert_eq!(read_out(tg_import(1000)), bad);
-        assert!(read_out(tg_state()).contains("\"turn\":2"));
+        assert!(read_out(tg_state_for(0)).contains("\"turn\":2"));
     }
 
     fn write_and_import(bytes: &[u8]) -> String {

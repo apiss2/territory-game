@@ -1,5 +1,10 @@
 use crate::rng::Rng;
 
+const RANKS: [&str; 13] = [
+    "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K",
+];
+const SUITS: [&str; 4] = ["♠", "♥", "♦", "♣"];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Card {
     pub rank: u8,
@@ -16,30 +21,21 @@ impl Card {
     }
 
     pub fn rank_label(&self) -> &'static str {
-        [
-            "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K",
-        ][(self.rank - 1) as usize]
+        RANKS[self.rank as usize - 1]
     }
 
     pub fn suit_label(&self) -> &'static str {
-        ["♠", "♥", "♦", "♣"][self.suit as usize]
+        SUITS[self.suit as usize]
     }
-}
-
-pub fn full_deck() -> Vec<Card> {
-    let mut v = Vec::with_capacity(52);
-    for suit in 0..4 {
-        for rank in 1..=13 {
-            v.push(Card { rank, suit });
-        }
-    }
-    v
 }
 
 pub fn shuffled_deck(rng: &mut Rng) -> Vec<Card> {
-    let mut d = full_deck();
-    rng.shuffle(&mut d);
-    d
+    let suits = 0..SUITS.len() as u8;
+    let mut deck: Vec<Card> = suits
+        .flat_map(|suit| (1..=RANKS.len() as u8).map(move |rank| Card { rank, suit }))
+        .collect();
+    rng.shuffle(&mut deck);
+    deck
 }
 
 #[cfg(test)]
@@ -49,7 +45,7 @@ mod tests {
 
     #[test]
     fn deck_has_52_unique_cards() {
-        let d = full_deck();
+        let d = shuffled_deck(&mut Rng::new(1));
         assert_eq!(d.len(), 52);
         let set: BTreeSet<(u8, u8)> = d.iter().map(|c| (c.suit, c.rank)).collect();
         assert_eq!(set.len(), 52);

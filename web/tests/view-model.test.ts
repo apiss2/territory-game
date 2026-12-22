@@ -1,28 +1,15 @@
 import { describe, expect, it } from "vitest";
-import type { ScoredMove, State } from "../src/state.js";
+import type { State } from "../src/state.js";
 import {
   COLORS,
   CPU,
   CPU_MATCH,
   HUMAN,
   LEVEL_NAMES,
-  colorOf,
-  findMove,
+  Perspective,
+  Selection,
+  firstSeat,
   fmt,
-  freshSelection,
-  historyRow,
-  nameOf,
-  previewInfo,
-  resolveFirst,
-  relativeSeat,
-  resultSummary,
-  scoresOf,
-  sharesOf,
-  toPath,
-  toggleAxis,
-  toggleCardSelection,
-  toggleReciprocal,
-  turnLabel,
 } from "../src/view-model.js";
 
 function baseState(overrides: Partial<State> = {}): State {
@@ -57,47 +44,47 @@ function baseState(overrides: Partial<State> = {}): State {
   };
 }
 
+type Choice = Pick<Selection, "cards" | "form" | "sa" | "sb">;
+
+function find(st: State, choice: Choice, seat: 0 | 1) {
+  return Object.assign(new Selection(), choice).findMove(st, seat);
+}
+
 describe("view-model", () => {
-  it("exposes constants and freshSelection", () => {
+  it("exposes constants and an empty selection", () => {
     expect(LEVEL_NAMES).toEqual(["弱い", "普通", "強い"]);
     expect(COLORS).toEqual(["#1f56a8", "#b4321a"]);
-    expect(freshSelection()).toEqual({ cards: [], form: 0, sa: 1, sb: 1 });
+    expect(new Selection()).toEqual({ cards: [], form: 0, sa: 1, sb: 1 });
   });
 
-  it("toggles card selection, axis, and reciprocal", () => {
-    expect(toggleCardSelection([], 0)).toEqual([0]);
-    expect(toggleCardSelection([0], 0)).toEqual([]);
-    expect(toggleCardSelection([0], 1)).toEqual([0, 1]);
-    expect(toggleCardSelection([0, 1], 2)).toEqual([0, 2]);
-    expect(toggleAxis(0)).toBe(2);
-    expect(toggleAxis(1)).toBe(2);
-    expect(toggleAxis(2)).toBe(0);
-    expect(toggleReciprocal(0)).toBe(1);
-    expect(toggleReciprocal(2)).toBe(1);
-    expect(toggleReciprocal(1)).toBe(0);
+  it("toggles card selection and form", () => {
+    const selection = new Selection();
+    const picked = [0, 0, 0, 1, 2, 0].map((idx) => {
+      selection.toggleCard(idx);
+      return selection.cards;
+    });
+    expect(picked).toEqual([[0], [], [0], [0, 1], [0, 2], [2]]);
+    const forms = ([2, 2, 1, 2, 1, 1] as const).map((form) => {
+      selection.toggleForm(form);
+      return selection.form;
+    });
+    expect(forms).toEqual([2, 0, 1, 2, 1, 0]);
   });
 
-  it("formats numbers and svg paths", () => {
+  it("formats numbers", () => {
     expect(fmt(0)).toBe("0");
     expect(fmt(-0.001)).toBe("0");
     expect(fmt(3.5)).toBe("3.5");
     expect(fmt(8)).toBe("8");
-    expect(
-      toPath([
-        [0, 0],
-        [4, 0],
-        [0, 4],
-      ]),
-    ).toBe("M0 0 L4 0 L0 -4 Z");
   });
 
   it("finds move ignoring sign when card value is 0", () => {
     const st = baseState();
-    expect(findMove(st, { cards: [0], form: 0, sa: 1, sb: 1 }, 0)).toBeNull();
-    expect(findMove(st, { cards: [0, 1], form: 0, sa: -1, sb: 1 }, 0)?.id).toBe(0);
-    expect(findMove(st, { cards: [1, 0], form: 0, sa: 1, sb: -1 }, 0)).toBeNull();
+    expect(find(st, { cards: [0], form: 0, sa: 1, sb: 1 }, 0)).toBeNull();
+    expect(find(st, { cards: [0, 1], form: 0, sa: -1, sb: 1 }, 0)?.id).toBe(0);
+    expect(find(st, { cards: [1, 0], form: 0, sa: 1, sb: -1 }, 0)).toBeNull();
     expect(
-      findMove(
+      find(
         baseState({
           hands: [
             [
@@ -114,84 +101,70 @@ describe("view-model", () => {
         0,
       )?.id,
     ).toBe(5);
-    expect(findMove(st, { cards: [1, 2], form: 2, sa: -1, sb: 1 }, 0)?.id).toBe(1);
-    expect(findMove(st, { cards: [1, 2], form: 2, sa: 1, sb: 1 }, 0)).toBeNull();
-    expect(findMove(st, { cards: [1, 2], form: 2, sa: -1, sb: -1 }, 0)).toBeNull();
-    expect(findMove(st, { cards: [1, 2], form: 1, sa: -1, sb: 1 }, 0)).toBeNull();
+    expect(find(st, { cards: [1, 2], form: 2, sa: -1, sb: 1 }, 0)?.id).toBe(1);
+    expect(find(st, { cards: [1, 2], form: 2, sa: 1, sb: 1 }, 0)).toBeNull();
+    expect(find(st, { cards: [1, 2], form: 2, sa: -1, sb: -1 }, 0)).toBeNull();
+    expect(find(st, { cards: [1, 2], form: 1, sa: -1, sb: 1 }, 0)).toBeNull();
   });
 
   it("builds preview info, turn label, result summary, history line, and first player", () => {
-    expect(previewInfo(0, null)).toEqual({ text: "カードを2枚選択", cls: "info" });
-    expect(previewInfo(2, null)).toEqual({ text: "引けません", cls: "info ng" });
-    const mv0: ScoredMove = {
-      id: 0,
-      i: 0,
-      j: 1,
-      form: 0,
-      sa: 1,
-      sb: 1,
-      label: "y = 2",
-      x1: 0,
-      y1: 0,
-      x2: 1,
-      y2: 1,
-      gain: 0,
-    };
-    const mv1: ScoredMove = { ...mv0, gain: 4.5 };
-    expect(previewInfo(2, mv0)).toEqual({ text: "", cls: "info ok" });
-    expect(previewInfo(2, mv1)).toEqual({ text: "", cls: "info ok" });
+    const [move] = baseState().legal;
+    const picked = Object.assign(new Selection(), { cards: [0, 1] });
+    expect(new Selection().preview(null)).toEqual({ text: "カードを2枚選択", cls: "info" });
+    expect(picked.preview(null)).toEqual({ text: "引けません", cls: "info ng" });
+    expect(picked.preview(move)).toEqual({ text: "", cls: "info ok" });
 
-    expect(turnLabel(baseState({ over: true }), CPU_MATCH, false)).toBe("終局");
-    expect(turnLabel(baseState({ current: HUMAN }), CPU_MATCH, false)).toBe("あなたの手番");
-    expect(turnLabel(baseState({ current: CPU }), CPU_MATCH, true)).toBe("CPU が考えています…");
-    expect(turnLabel(baseState({ current: CPU }), CPU_MATCH, false)).toBe("CPU の手番");
+    expect(CPU_MATCH.turnLabel(baseState({ over: true }), false)).toBe("終局");
+    expect(CPU_MATCH.turnLabel(baseState({ current: HUMAN }), false)).toBe("あなたの手番");
+    expect(CPU_MATCH.turnLabel(baseState({ current: CPU }), true)).toBe("CPU が考えています…");
+    expect(CPU_MATCH.turnLabel(baseState({ current: CPU }), false)).toBe("CPU の手番");
 
-    expect(resultSummary(baseState({ over: true, winner: HUMAN, scores: [10, 2] }), CPU_MATCH)).toEqual({
+    expect(CPU_MATCH.result(baseState({ over: true, winner: HUMAN, scores: [10, 2] }))).toEqual({
       text: "あなたの勝ち（10 - 2）",
       cls: "result win",
     });
-    expect(resultSummary(baseState({ over: true, winner: CPU, scores: [2, 10] }), CPU_MATCH)).toEqual({
+    expect(CPU_MATCH.result(baseState({ over: true, winner: CPU, scores: [2, 10] }))).toEqual({
       text: "CPU の勝ち（2 - 10）",
       cls: "result lose",
     });
-    expect(resultSummary(baseState({ over: true, winner: -1, scores: [5, 5] }), CPU_MATCH)).toEqual({
+    expect(CPU_MATCH.result(baseState({ over: true, winner: -1, scores: [5, 5] }))).toEqual({
       text: "引き分け（5 - 5）",
       cls: "result draw",
     });
 
     const pass = { label: null, cards: "", gain: "" };
-    expect(historyRow({ type: "pass", player: HUMAN }, CPU_MATCH)).toEqual({ who: "あなた", ...pass });
-    expect(historyRow({ type: "pass", player: CPU }, CPU_MATCH)).toEqual({ who: "CPU", ...pass });
+    expect(CPU_MATCH.historyRow({ type: "pass", player: HUMAN })).toEqual({ who: "あなた", ...pass });
+    expect(CPU_MATCH.historyRow({ type: "pass", player: CPU })).toEqual({ who: "CPU", ...pass });
     expect(
-      historyRow({ type: "play", player: HUMAN, label: "y = x", cards: ["♠A", "♥Q"], gained: 0 }, CPU_MATCH),
+      CPU_MATCH.historyRow({ type: "play", player: HUMAN, label: "y = x", cards: ["♠A", "♥Q"], gained: 0 }),
     ).toEqual({ who: "あなた", label: "y = x", cards: "♠A ♥Q", gain: "" });
     expect(
-      historyRow({ type: "play", player: CPU, label: "y = -x", cards: ["♦A", "♣K"], gained: 8 }, CPU_MATCH),
+      CPU_MATCH.historyRow({ type: "play", player: CPU, label: "y = -x", cards: ["♦A", "♣K"], gained: 8 }),
     ).toEqual({ who: "CPU", label: "y = -x", cards: "♦A ♣K", gain: "+8" });
 
-    expect(resolveFirst("me", 0.9)).toBe(HUMAN);
-    expect(resolveFirst("cpu", 0.1)).toBe(CPU);
-    expect(resolveFirst("random", 0.49)).toBe(HUMAN);
-    expect(resolveFirst("random", 0.5)).toBe(CPU);
+    expect(firstSeat("me", 0.9)).toBe(HUMAN);
+    expect(firstSeat("cpu", 0.1)).toBe(CPU);
+    expect(firstSeat("random", 0.49)).toBe(HUMAN);
+    expect(firstSeat("random", 0.5)).toBe(CPU);
   });
 
   it("shows everything from the viewpoint of the given seat", () => {
-    const second = { seat: 1, opponent: "相手" } as const;
-    expect([relativeSeat(0, second), relativeSeat(1, second)]).toEqual([1, 0]);
-    expect([colorOf(0, second), colorOf(1, second)]).toEqual([COLORS[1], COLORS[0]]);
-    expect([nameOf(0, second), nameOf(1, second)]).toEqual(["相手", "あなた"]);
-    expect(scoresOf(baseState({ scores: [3, 7] }), second)).toEqual([7, 3]);
-    expect(sharesOf(baseState({ scores: [0, 400] }), second)).toEqual(["100.00%", "0.00%"]);
-    expect(sharesOf(baseState({ scores: [100, 1] }), CPU_MATCH)).toEqual(["25.00%", "0.25%"]);
-    expect(turnLabel(baseState({ current: 0 }), second, false)).toBe("相手の手番");
-    expect(turnLabel(baseState({ current: 0 }), second, true)).toBe("相手が考えています…");
-    expect(turnLabel(baseState({ current: 1 }), second, true)).toBe("あなたの手番");
-    const fin = (winner: 0 | 1) => resultSummary(baseState({ over: true, winner, scores: [3, 7] }), second);
+    const second = new Perspective(1, "相手");
+    expect([second.relative(0), second.relative(1)]).toEqual([1, 0]);
+    expect([second.color(0), second.color(1)]).toEqual([COLORS[1], COLORS[0]]);
+    expect([second.name(0), second.name(1)]).toEqual(["相手", "あなた"]);
+    expect(second.scores(baseState({ scores: [3, 7] }))).toEqual([7, 3]);
+    expect(second.shares(baseState({ scores: [0, 400] }))).toEqual(["100.00%", "0.00%"]);
+    expect(CPU_MATCH.shares(baseState({ scores: [100, 1] }))).toEqual(["25.00%", "0.25%"]);
+    expect(second.turnLabel(baseState({ current: 0 }), false)).toBe("相手の手番");
+    expect(second.turnLabel(baseState({ current: 0 }), true)).toBe("相手が考えています…");
+    expect(second.turnLabel(baseState({ current: 1 }), true)).toBe("あなたの手番");
+    const fin = (winner: 0 | 1) => second.result(baseState({ over: true, winner, scores: [3, 7] }));
     expect(fin(1)).toEqual({ text: "あなたの勝ち（7 - 3）", cls: "result win" });
     expect(fin(0)).toEqual({ text: "相手の勝ち（7 - 3）", cls: "result lose" });
-    expect(historyRow({ type: "pass", player: 0 }, second).who).toBe("相手");
+    expect(second.historyRow({ type: "pass", player: 0 }).who).toBe("相手");
     const st = baseState();
     const mirrored = baseState({ hands: [[], st.hands[0]] });
-    expect(findMove(mirrored, { cards: [0, 1], form: 0, sa: 1, sb: 1 }, 1)?.id).toBe(0);
+    expect(find(mirrored, { cards: [0, 1], form: 0, sa: 1, sb: 1 }, 1)?.id).toBe(0);
   });
 });

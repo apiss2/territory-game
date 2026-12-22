@@ -16,8 +16,9 @@ export class Player {
     page.on("dialog", (d) => void d.accept());
   }
 
-  static async open(browser, name, urls) {
+  static async open(browser, name, urls, initScript = () => {}) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await context.addInitScript(initScript);
     const player = new Player(name, context, await context.newPage(), urls);
     await player.load();
     return player;
@@ -26,6 +27,26 @@ export class Player {
   async load() {
     await this.page.goto(this.urls.webUrl);
     await this.page.waitForFunction(() => window.__tgState, null, WAIT);
+  }
+
+  async startCpuGame(level) {
+    await this.page.selectOption("#first", "me");
+    await this.page.selectOption("#level", String(level));
+    await this.page.click("#new-game");
+  }
+
+  async playCpuUntil(turn, pick) {
+    while (true) {
+      await this.page.waitForFunction(
+        () => window.__tgState.over || document.querySelector("#hand .card:not(:disabled)"),
+        null,
+        WAIT,
+      );
+      const st = await this.state();
+      if (st.over || st.turn >= turn) return st;
+      await this.play(pick(st), st.hands[0]);
+      await this.waitForTurn(st.turn + 1);
+    }
   }
 
   async search(division) {
@@ -83,6 +104,8 @@ export class Player {
   }
 }
 
+export const anyMove = ({ legal, turn }) => legal[(turn * 37) % legal.length];
+
 export async function findMatch(players, division) {
   for (const p of players) await p.search(division);
   await Promise.all(players.map((p) => p.waitForMatch()));
@@ -97,8 +120,7 @@ export async function playTurns(players, count) {
     const waiter = states[1 - mover];
     assert.equal(waiter.legal.length, 0);
     assert.equal(waiter.hands[current].length, 0);
-    const { legal, hands } = states[mover];
-    await players[mover].play(legal[(turn * 37) % legal.length], hands[current]);
+    await players[mover].play(anyMove(states[mover]), states[mover].hands[current]);
     await Promise.all(players.map((p) => p.waitForTurn(turn + 1)));
   }
 }

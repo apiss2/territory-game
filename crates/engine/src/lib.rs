@@ -1,19 +1,16 @@
 pub mod json;
 mod snapshot;
 
-use json::{arr, esc, Obj};
+use std::cmp::Ordering;
+
+use json::{arr, esc, num, Obj};
 use tg_ai::Level;
-use tg_core::game::Action;
-use tg_core::{Card, Game, LegalMove, Pt, Rng, Rules, Seg, Q};
+use tg_core::{Action, Card, Game, LegalMove, Pt, Rng, Rules, Seg};
 
 pub struct Session {
     pub game: Game,
     seed: u64,
     ai_rng: Rng,
-}
-
-fn pt_pair(p: &Pt) -> String {
-    format!("[{},{}]", json::num(p.x.to_f64()), json::num(p.y.to_f64()))
 }
 
 fn seg_fields(o: Obj, s: &Seg) -> Obj {
@@ -23,14 +20,10 @@ fn seg_fields(o: Obj, s: &Seg) -> Obj {
         .num("y2", s.q.y.to_f64())
 }
 
-pub fn error_json(msg: &str) -> String {
-    Obj::new().str("error", msg).end()
-}
-
 fn hand_json(hand: &[Card]) -> String {
     arr(hand.iter().map(|c| {
-        Obj::new()
-            .int("rank", c.rank as i64)
+        Obj::default()
+            .int("rank", c.rank)
             .str("label", c.rank_label())
             .str("suit", c.suit_label())
             .int("value", c.value())
@@ -44,115 +37,89 @@ fn hands_json(g: &Game) -> String {
 
 fn segments_json(g: &Game) -> String {
     arr(g.placed.iter().map(|p| {
-        seg_fields(Obj::new().int("owner", p.owner as i64), &p.seg)
+        seg_fields(Obj::default().int("owner", p.owner), &p.seg)
             .str("label", &p.label)
-            .int("turn", p.turn as i64)
+            .int("turn", p.turn)
             .end()
     }))
 }
 
 fn claims_json(g: &Game) -> String {
+    let point = |p: &Pt| arr([num(p.x.to_f64()), num(p.y.to_f64())]);
+    let ring = |r: &Vec<Pt>| arr(r.iter().map(point));
     arr(g.claims.iter().map(|c| {
-        let rings = arr(c.face.rings.iter().map(|r| arr(r.iter().map(pt_pair))));
-        Obj::new()
-            .int("owner", c.owner as i64)
+        Obj::default()
+            .int("owner", c.owner)
             .num("area", c.face.area.to_f64())
             .str("areaExact", &c.face.area.to_string())
-            .int("turn", c.turn as i64)
-            .raw("rings", rings)
+            .int("turn", c.turn)
+            .raw("rings", arr(c.face.rings.iter().map(ring)))
             .end()
     }))
 }
 
-fn move_fields(g: &Game, player: u8, id: usize, m: &LegalMove) -> Obj {
-    let mv = &m.mv;
-    seg_fields(
-        Obj::new()
-            .int("id", id as i64)
-            .int("i", mv.i as i64)
-            .int("j", mv.j as i64)
-            .int("form", mv.form as i64)
-            .int("sa", mv.sa as i64)
-            .int("sb", mv.sb as i64)
-            .str("label", &g.move_label(player, mv)),
-        &m.seg,
-    )
-}
-
 fn legal_json(g: &Game, extend: impl Fn(Obj, &LegalMove) -> Obj) -> String {
-    let player = g.current();
-    arr(g
-        .legal_moves()
-        .iter()
-        .enumerate()
-        .map(|(id, m)| extend(move_fields(g, player, id, m), m).end()))
+    let moves = g.legal_moves();
+    arr(moves.iter().zip(0i64..).map(|(m, id)| {
+        let mv = &m.mv;
+        let equation = g.equation(g.current(), mv).unwrap();
+        let fields = Obj::default()
+            .int("id", id)
+            .int("i", mv.i)
+            .int("j", mv.j)
+            .int("form", mv.form as u8)
+            .int("sa", mv.sa)
+            .int("sb", mv.sb)
+            .str("label", &equation.label());
+        extend(seg_fields(fields, &m.seg), m).end()
+    }))
 }
 
-fn scored_legal_json(g: &Game) -> String {
-    legal_json(g, |o, m| {
-        o.num("gain", g.gain_with(g.current(), &m.seg).to_f64())
-    })
-}
-
-fn history_json(g: &Game) -> String {
-    arr(g.history.iter().map(|a| match a {
+fn action_json(action: &Action) -> String {
+    match action {
         Action::Play {
             player,
             cards,
             label,
             gained,
             ..
-        } => Obj::new()
-            .str("type", "play")
-            .int("player", *player as i64)
-            .str("label", label)
-            .raw(
-                "cards",
-                arr(cards
-                    .iter()
-                    .map(|c| esc(&format!("{}{}", c.suit_label(), c.rank_label())))),
-            )
-            .num("gained", gained.to_f64())
-            .end(),
-        Action::Pass { player } => Obj::new()
+        } => {
+            let names = cards.map(|c| esc(&format!("{}{}", c.suit_label(), c.rank_label())));
+            Obj::default()
+                .str("type", "play")
+                .int("player", *player)
+                .str("label", label)
+                .raw("cards", arr(names))
+                .num("gained", gained.to_f64())
+                .end()
+        }
+        Action::Pass { player } => Obj::default()
             .str("type", "pass")
-            .int("player", *player as i64)
+            .int("player", *player)
             .end(),
-    }))
-}
-
-fn winner_json(over: bool, s0: Q, s1: Q) -> &'static str {
-    if !over {
-        "null"
-    } else if s0 > s1 {
-        "0"
-    } else if s1 > s0 {
-        "1"
-    } else {
-        "-1"
     }
 }
 
 fn public_fields(o: Obj, g: &Game) -> Obj {
-    let (s0, s1) = (g.score(0), g.score(1));
-    o.raw("rules", Obj::new().int("turns", g.rules.turns as i64).end())
-        .int("turn", g.turn as i64)
-        .int("current", g.current() as i64)
-        .int("first", g.first as i64)
-        .bool("over", g.is_over())
+    let scores = [g.score(0), g.score(1)];
+    let winner = match scores[0].cmp(&scores[1]) {
+        _ if !g.is_over() => "null",
+        Ordering::Greater => "0",
+        Ordering::Less => "1",
+        Ordering::Equal => "-1",
+    };
+    o.raw("rules", Obj::default().int("turns", g.rules.turns).end())
+        .int("turn", g.turn)
+        .int("current", g.current())
+        .int("first", g.first)
+        .raw("over", g.is_over().to_string())
         .int("deckCount", g.deck.len() as i64)
         .raw("segments", segments_json(g))
         .raw("claims", claims_json(g))
-        .raw(
-            "scores",
-            arr([json::num(s0.to_f64()), json::num(s1.to_f64())]),
-        )
-        .raw(
-            "scoresExact",
-            arr([esc(&s0.to_string()), esc(&s1.to_string())]),
-        )
-        .raw("history", history_json(g))
-        .raw("winner", winner_json(g.is_over(), s0, s1))
+        .raw("scores", arr(scores.map(|s| num(s.to_f64()))))
+        .raw("scoresExact", arr(scores.map(|s| esc(&s.to_string()))))
+        .raw("history", arr(g.history.iter().map(action_json)))
+        .raw("winner", winner)
 }
 
 impl Session {
@@ -166,9 +133,10 @@ impl Session {
 
     pub fn state_json(&self) -> String {
         let g = &self.game;
-        public_fields(Obj::new(), g)
+        let gain = |m: &LegalMove| g.gain_with(g.current(), &m.seg).to_f64();
+        public_fields(Obj::default(), g)
             .raw("hands", hands_json(g))
-            .raw("legal", scored_legal_json(g))
+            .raw("legal", legal_json(g, |o, m| o.num("gain", gain(m))))
             .end()
     }
 
@@ -180,7 +148,7 @@ impl Session {
         } else {
             arr([])
         };
-        Ok(public_fields(Obj::new().int("viewer", viewer as i64), g)
+        Ok(public_fields(Obj::default().int("viewer", viewer), g)
             .raw("hand", hand_json(hand))
             .int("oppHandCount", g.hands[1 - viewer as usize].len() as i64)
             .raw("legal", legal)
@@ -188,56 +156,39 @@ impl Session {
     }
 
     pub fn play_as(&mut self, player: u8, expected_turn: u32, id: usize) -> Result<(), String> {
-        if player > 1 {
-            return Err("bad_player".into());
-        }
-        if self.game.is_over() {
-            return Err("game_over".into());
-        }
-        if expected_turn != self.game.turn as u32 {
-            return Err("stale_turn".into());
-        }
-        if player != self.game.current() {
-            return Err("not_your_turn".into());
-        }
-        self.play(id).map_err(|_| "illegal_move".into())
+        let g = &self.game;
+        let rejection = if player > 1 {
+            "bad_player"
+        } else if g.is_over() {
+            "game_over"
+        } else if expected_turn != g.turn as u32 {
+            "stale_turn"
+        } else if player != g.current() {
+            "not_your_turn"
+        } else {
+            return self.play(id).map_err(|_| "illegal_move".into());
+        };
+        Err(rejection.into())
     }
 
     pub fn play(&mut self, id: usize) -> Result<(), String> {
         let moves = self.game.legal_moves();
-        let m = moves
-            .get(id)
-            .ok_or_else(|| format!("no legal move with id {id}"))?;
-        self.game
-            .play(&m.mv)
-            .map(|_| ())
-            .map_err(|e| format!("{e:?}"))
+        let chosen = moves.get(id);
+        let m = chosen.ok_or_else(|| format!("no legal move with id {id}"))?;
+        self.game.play(&m.mv).expect("legal move");
+        Ok(())
     }
 
     pub fn cpu(&mut self, level: u8) -> Result<(), String> {
         if self.game.is_over() {
             return Err("game over".into());
         }
-        let level = Level::from_u8(level).ok_or("bad level")?;
-        let mv = tg_ai::choose(&self.game, level, &mut self.ai_rng).ok_or("no legal move")?;
+        let level = Level::ALL.get(level as usize).ok_or("bad level")?;
+        let mv = tg_ai::choose(&self.game, *level, &mut self.ai_rng);
         self.game
-            .play(&mv)
-            .map(|_| ())
-            .map_err(|e| format!("{e:?}"))
-    }
-
-    pub fn play_json(&mut self, id: usize) -> String {
-        match self.play(id) {
-            Ok(()) => self.state_json(),
-            Err(e) => error_json(&e),
-        }
-    }
-
-    pub fn cpu_json(&mut self, level: u8) -> String {
-        match self.cpu(level) {
-            Ok(()) => self.state_json(),
-            Err(e) => error_json(&e),
-        }
+            .play(&mv.expect("a turn always has a legal move"))
+            .expect("legal move");
+        Ok(())
     }
 }
 
@@ -251,18 +202,37 @@ mod tests {
         let init = s.state_json();
         assert!(init.contains("\"turn\":0"));
         assert!(init.contains("\"winner\":null"));
-        assert!(s.play_json(999_999).contains("\"error\":"));
-        assert!(s.cpu_json(99).contains("\"error\":"));
-        assert!(!s.play_json(0).contains("\"error\":"));
-        assert!(!s.cpu_json(0).contains("\"error\":"));
-        assert!(!s.cpu_json(2).contains("\"error\":"));
-        while !s.game.is_over() {
-            assert!(!s.cpu_json(1).contains("\"error\":"));
+        assert_eq!(s.play(999_999), Err("no legal move with id 999999".into()));
+        assert_eq!(s.cpu(3), Err("bad level".into()));
+        assert_eq!(s.state_json(), init);
+        for result in [s.play(0), s.cpu(0), s.cpu(2)] {
+            assert_eq!(result, Ok(()));
         }
-        assert!(s.cpu_json(0).contains("\"error\":\"game over\""));
-        let fin = s.state_json();
-        assert!(fin.contains("\"over\":true"));
-        assert!(!fin.contains("\"winner\":null"));
+        while !s.game.is_over() {
+            assert_eq!(s.cpu(1), Ok(()));
+        }
+        assert_eq!(s.cpu(0), Err("game over".into()));
+        assert!(s.state_json().contains("\"over\":true"));
+    }
+
+    #[test]
+    fn winner_follows_final_scores() {
+        let mut seen = [false; 2];
+        for seed in 0..4 {
+            let mut s = Session::new(seed, 0);
+            while !s.game.is_over() {
+                assert!(s.state_json().contains("\"winner\":null"));
+                s.cpu(1 - s.game.current()).unwrap();
+            }
+            let winner = usize::from(s.game.score(1) > s.game.score(0));
+            assert_ne!(s.game.score(0), s.game.score(1));
+            assert!(s.state_json().contains(&format!("\"winner\":{winner}")));
+            seen[winner] = true;
+        }
+        assert!(seen[0]);
+        let mut draw = Session::new(1, 0);
+        draw.game.turn = draw.game.rules.turns;
+        assert!(draw.state_json().contains("\"winner\":-1"));
     }
 
     #[test]
@@ -325,13 +295,5 @@ mod tests {
             assert_eq!(s.play_as(player, turn, 0), Ok(()));
         }
         assert_eq!(s.play_as(0, 16, 0), Err("game_over".into()));
-    }
-
-    #[test]
-    fn winner_json_variants() {
-        assert_eq!(winner_json(false, Q::int(10), Q::int(0)), "null");
-        assert_eq!(winner_json(true, Q::int(10), Q::int(5)), "0");
-        assert_eq!(winner_json(true, Q::int(5), Q::int(10)), "1");
-        assert_eq!(winner_json(true, Q::int(5), Q::int(5)), "-1");
     }
 }

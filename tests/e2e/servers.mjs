@@ -20,7 +20,7 @@ const MIME = {
   ".wasm": "application/wasm",
 };
 
-export async function freePort() {
+async function freePort() {
   const probe = net.createServer();
   await new Promise((r) => probe.listen(0, "127.0.0.1", r));
   const { port } = probe.address();
@@ -34,7 +34,7 @@ function readAsset(file, serverUrl) {
   return body.toString().replace(/(<meta name="tg-server" content=")[^"]*/, `$1${serverUrl}`);
 }
 
-export async function startWeb(port, serverUrl) {
+async function startWeb(port, serverUrl) {
   const server = http.createServer((req, res) => {
     const pathname = decodeURIComponent(new URL(req.url, "http://x").pathname);
     const file = path.join(webDir, pathname === "/" ? "index.html" : pathname);
@@ -66,7 +66,7 @@ async function waitUntilReady(url, child, log) {
   throw new Error(`wrangler dev が起動しません\n${log.join("")}`);
 }
 
-export async function startApi(port, vars) {
+async function startApi(port, vars) {
   const state = fs.mkdtempSync(path.join(os.tmpdir(), "tg-e2e-"));
   const env = { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" };
   const options = { cwd: serverDir, env };
@@ -96,6 +96,11 @@ export async function startApi(port, vars) {
     throw e;
   }
   return { stop, log };
+}
+
+export async function startLocalWeb() {
+  const port = await freePort();
+  return { webUrl: `http://127.0.0.1:${port}`, stop: await startWeb(port, "http://127.0.0.1:1") };
 }
 
 export async function startServers(vars) {

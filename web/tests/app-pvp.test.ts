@@ -5,7 +5,7 @@ import type { PvpStatus } from "../src/pvp-client.js";
 import type { MatchStateMessage } from "../src/protocol.js";
 import { boardStateOf } from "../src/pvp-view.js";
 import type { State } from "../src/state.js";
-import { idlePvp, matchState } from "./fixtures.js";
+import { idlePvp, makeRoot, matchState } from "./fixtures.js";
 
 const cpuState = { ...boardStateOf(matchState({ seat: 0 })), current: 0 } as State;
 
@@ -27,16 +27,14 @@ function choosePvp() {
 
 beforeEach(async () => {
   vi.useFakeTimers({ now: 0 });
-  document.body.innerHTML = '<div id="app"></div>';
-  root = document.getElementById("app")!;
+  root = makeRoot();
   pvp = idlePvp();
   engine = {
     newGame: vi.fn(async () => cpuState),
-    state: async () => cpuState,
     play: vi.fn(async () => cpuState),
     cpu: async () => cpuState,
   };
-  await mountApp(root, engine, pvp, { cpuDelayMs: 0 }).ready;
+  await mountApp(root, engine, pvp, { cpuDelayMs: 0 });
 });
 
 afterEach(() => {
@@ -107,6 +105,7 @@ describe("online play in the app", () => {
     expect($("#pvp-ratings").textContent).toBe("補助輪なし　あなた 1500　相手 1600");
     expect($("#pvp-message").className).toBe("");
     expect($("#status").hidden).toBe(false);
+    expect([button("#pvp-cancel").hidden, button("#pvp-resign").hidden]).toEqual([true, false]);
     play(matchState({ view: { history: [{ type: "pass", player: 1 }], current: 0, legal: [] } }));
     expect($("#history li").className).toBe("p0");
     expect($("#turn-text").textContent).toBe("相手の手番");
@@ -202,8 +201,7 @@ describe("online play in the app", () => {
   });
 
   it("starts searching even when the CPU engine never answers", () => {
-    document.body.innerHTML = '<div id="app"></div>';
-    root = document.getElementById("app")!;
+    root = makeRoot();
     pvp = idlePvp();
     void mountApp(root, { ...engine, newGame: () => new Promise(() => {}) }, pvp);
     choosePvp();

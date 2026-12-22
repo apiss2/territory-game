@@ -1,34 +1,14 @@
 import { DurableObject } from "cloudflare:workers";
-import {
-  CLOSE_REPLACED,
-  SOCKET_PROTOCOL,
-  type ClientMessage,
-  type Division,
-  type MatchServerMessage,
-  type RatingView,
-  type Seat,
-} from "../../web/src/protocol.js";
-import type { PlayerView } from "../../web/src/state.js";
-import { parseClientMessage } from "./client-message.js";
-import { GameRules, RuleError } from "./game-rules.js";
+import type { ClientMessage, Division, MatchServerMessage, RatingView } from "../../web/src/protocol.js";
+import type { Seat } from "../../web/src/state.js";
+import { RuleError } from "../../web/src/wasm.js";
+import { countMessage, parseClientMessage, type RateWindow } from "./client-message.js";
+import { GameRules } from "./game-rules.js";
 import type { Rating } from "./glicko2.js";
-import {
-  advance,
-  expiredOutcome,
-  finish,
-  markAbsent,
-  markPresent,
-  markSettled,
-  nextWakeUp,
-  openMatch,
-  opponentOf,
-  seatOf,
-  type Limits,
-  type MatchRecord,
-} from "./match-state.js";
+import { Match, opponentOf, type MatchRecord } from "./match-state.js";
 import { MATCHMAKER_NAME } from "./matchmaker.js";
 import { loadMatchPlayer, settleMatch } from "./players.js";
-import { countMessage, exceedsLimit, type RateWindow } from "./rate-limit.js";
+import { PLAYER_HEADERS, acceptSocket, isOpen } from "./sockets.js";
 
 const RECORD_KEY = "record";
 const SETTLE_RETRY_MS = 5_000;
@@ -42,68 +22,49 @@ function publicRating({ rating, rd }: Rating): RatingView {
   return { rating, rd };
 }
 
-function publicRatings([a, b]: [Rating, Rating]): [RatingView, RatingView] {
-  return [publicRating(a), publicRating(b)];
-}
-
 export class MatchDO extends DurableObject<Env> {
   private readonly rules = new GameRules();
-  private readonly limits: Limits = {
+  private readonly limits = {
     turnMs: Number(this.env.TURN_LIMIT_MS),
     graceMs: Number(this.env.DISCONNECT_GRACE_MS),
   };
 
-  async start(matchId: string, division: Division, playerIds: [string, string]): Promise<void> {
-    const [a, b] = await Promise.all(playerIds.map((id) => loadMatchPlayer(this.env.DB, id, division)));
-    const seed = crypto.getRandomValues(new BigUint64Array(1))[0];
-    await this.save(openMatch(matchId, division, [a, b], this.rules.create(seed, 0), Date.now(), this.limits));
+  async start(id: string, division: Division, playerIds: [string, string]): Promise<void> {
+    const [a, b] = await Promise.all(playerIds.map((player) => loadMatchPlayer(this.env.DB, player, division)));
+    const snapshot = this.rules.create(crypto.getRandomValues(new BigUint64Array(1))[0], 0);
+    await this.save(Match.open({ id, division, players: [a, b], snapshot }, Date.now(), this.limits));
   }
 
   async isOpen(): Promise<boolean> {
-    const record = await this.load();
-    return record !== undefined && !record.settled;
+    return (await this.load())?.settled === false;
   }
 
   async fetch(request: Request): Promise<Response> {
-    const record = await this.load();
-    if (!record) return new Response("match not found", { status: 404 });
-    const seat = seatOf(record, request.headers.get("x-player-id") ?? "");
+    const match = await this.load();
+    if (!match) return new Response("match not found", { status: 404 });
+    const seat = match.seatOf(request.headers.get(PLAYER_HEADERS.id));
     if (seat === null) return new Response("not a participant", { status: 403 });
-
-    for (const old of this.ctx.getWebSockets(String(seat))) old.close(CLOSE_REPLACED, "replaced");
-    const { 0: client, 1: server } = new WebSocketPair();
-    this.ctx.acceptWebSocket(server, [String(seat)]);
     const attachment: Attachment = { seat, window: { startedAt: Date.now(), count: 0 } };
-    server.serializeAttachment(attachment);
-    await this.save(markPresent(record, seat));
-    return new Response(null, {
-      status: 101,
-      webSocket: client,
-      headers: { "sec-websocket-protocol": SOCKET_PROTOCOL },
-    });
+    const { response } = acceptSocket(this.ctx, String(seat), attachment);
+    await this.save(match.markPresent(seat));
+    return response;
   }
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
-    const { seat, window } = ws.deserializeAttachment() as Attachment;
-    const counted = countMessage(window, Date.now());
-    if (exceedsLimit(counted)) {
-      ws.close(1008, "rate limit");
-      return;
-    }
-    ws.serializeAttachment({ seat, window: counted } satisfies Attachment);
+    const attachment: Attachment = ws.deserializeAttachment();
+    const window = countMessage(attachment.window, Date.now());
+    if (!window) return ws.close(1008, "rate limit");
+    ws.serializeAttachment({ ...attachment, window } satisfies Attachment);
     const message = parseClientMessage(raw);
-    if (!message) {
-      this.send(ws, { type: "error", code: "bad_message" });
-      return;
-    }
-    await this.handle(ws, seat, message);
+    if (message) await this.handle(ws, attachment.seat, message);
+    else this.send(ws, { type: "error", code: "bad_message" });
   }
 
   async webSocketClose(ws: WebSocket): Promise<void> {
-    const { seat } = ws.deserializeAttachment() as Attachment;
-    const record = await this.load();
-    if (!record || record.end || this.isConnected(seat, ws)) return;
-    await this.save(markAbsent(record, seat, Date.now(), this.limits));
+    const { seat }: Attachment = ws.deserializeAttachment();
+    const match = await this.load();
+    const connected = this.openSockets(seat).some((other) => other !== ws);
+    if (match && !match.record.end && !connected) await this.save(match.markAbsent(seat, Date.now()));
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {
@@ -111,62 +72,51 @@ export class MatchDO extends DurableObject<Env> {
   }
 
   async alarm(): Promise<void> {
-    const record = await this.load();
-    if (!record) return;
-    if (record.settled) await this.dispose();
-    else if (record.end) await this.settle(record);
-    else await this.expire(record);
+    const match = await this.load();
+    if (!match) return;
+    if (match.settled) await this.dispose();
+    else if (match.record.end) await this.settle(match);
+    else await this.expire(match);
   }
 
   private async handle(ws: WebSocket, seat: Seat, message: ClientMessage): Promise<void> {
-    const record = await this.load();
-    if (!record || record.end) {
-      this.send(ws, { type: "error", code: "game_over" });
-      return;
-    }
-    if (message.type === "resign") {
-      await this.save(finish(record, { winner: opponentOf(seat), reason: "resign" }));
-      return;
-    }
+    const match = await this.load();
+    if (!match || match.record.end) return this.send(ws, { type: "error", code: "game_over" });
+    if (message.type === "resign") return this.save(match.finish({ winner: opponentOf(seat), reason: "resign" }));
     const now = Date.now();
-    if (now >= nextWakeUp(record, now)) {
-      await this.expire(record);
-      return;
-    }
+    if (now >= match.nextDeadline) return this.expire(match);
     try {
-      const snapshot = this.rules.play(record.snapshot, seat, message.turn, message.id);
-      await this.save(this.scored(advance(record, snapshot, now, this.limits)));
+      const snapshot = this.rules.play(match.record.snapshot, seat, message.turn, message.id);
+      const { winner } = this.rules.view(snapshot, 0);
+      const next = match.advance(snapshot, now);
+      await this.save(winner === null ? next : next.finish({ winner, reason: "score" }));
     } catch (e) {
       if (!(e instanceof RuleError)) throw e;
       this.send(ws, { type: "error", code: e.message });
     }
   }
 
-  private scored(record: MatchRecord): MatchRecord {
-    const { winner } = this.rules.view(record.snapshot, 0);
-    return winner === null ? record : finish(record, { winner, reason: "score" });
+  private async expire(match: Match): Promise<void> {
+    const { current } = this.rules.view(match.record.snapshot, 0);
+    const outcome = match.expiredOutcome(current, Date.now());
+    await this.save(outcome ? match.finish(outcome) : match);
   }
 
-  private async expire(record: MatchRecord): Promise<void> {
-    const { current } = this.rules.view(record.snapshot, 0);
-    const outcome = expiredOutcome(record, current, Date.now());
-    await this.save(outcome ? finish(record, outcome) : record);
-  }
-
-  private async settle(record: MatchRecord): Promise<void> {
+  private async settle(match: Match): Promise<void> {
+    const { id, players } = match.record;
     try {
-      await settleMatch(this.env.DB, record, Date.now());
-      await this.env.MATCHMAKER.getByName(MATCHMAKER_NAME).release(
-        record.id,
-        record.players.map((p) => p.id),
+      await settleMatch(this.env.DB, match.record, Date.now());
+      const matchmaker = this.env.MATCHMAKER.getByName(MATCHMAKER_NAME);
+      await matchmaker.release(
+        id,
+        players.map((p) => p.id),
       );
     } catch (e) {
       console.error("settlement failed", e);
       await this.ctx.storage.setAlarm(Date.now() + SETTLE_RETRY_MS);
       return;
     }
-    const settled = markSettled(record, Date.now());
-    await this.store(settled);
+    await this.store(match.settle(Date.now()));
   }
 
   private async dispose(): Promise<void> {
@@ -174,45 +124,42 @@ export class MatchDO extends DurableObject<Env> {
     await this.ctx.storage.deleteAll();
   }
 
-  private load(): Promise<MatchRecord | undefined> {
-    return this.ctx.storage.get<MatchRecord>(RECORD_KEY);
+  private async load(): Promise<Match | null> {
+    const record = await this.ctx.storage.get<MatchRecord>(RECORD_KEY);
+    return record ? new Match(record, this.limits) : null;
   }
 
-  private async store(record: MatchRecord): Promise<void> {
-    await this.ctx.storage.put(RECORD_KEY, record);
-    await this.ctx.storage.setAlarm(nextWakeUp(record, Date.now()));
+  private async store(match: Match): Promise<void> {
+    await this.ctx.storage.put(RECORD_KEY, match.record);
+    await this.ctx.storage.setAlarm(match.nextWakeUp(Date.now()));
   }
 
-  private async save(record: MatchRecord): Promise<void> {
-    await this.store(record);
-    this.broadcast(record);
-  }
-
-  private broadcast(record: MatchRecord): void {
+  private async save(match: Match): Promise<void> {
+    await this.store(match);
     for (const seat of [0, 1] as const) {
-      const sockets = this.ctx.getWebSockets(String(seat)).filter((ws) => ws.readyState === WebSocket.OPEN);
+      const sockets = this.openSockets(seat);
       if (sockets.length === 0) continue;
-      const message = this.describe(record, seat, this.rules.view(record.snapshot, seat));
+      const message = this.describe(match.record, seat);
       for (const ws of sockets) this.send(ws, message);
     }
   }
 
-  private describe(record: MatchRecord, seat: Seat, view: PlayerView): MatchServerMessage {
-    const { end } = record;
+  private describe(record: MatchRecord, seat: Seat): MatchServerMessage {
+    const { division, players, absentUntil, turnDeadline, end } = record;
     return {
       type: "state",
-      view,
+      view: this.rules.view(record.snapshot, seat),
       seat,
-      division: record.division,
-      players: publicRatings([record.players[0].rating, record.players[1].rating]),
-      connected: [record.absentUntil[0] === null, record.absentUntil[1] === null],
-      remainingMs: Math.max(0, record.turnDeadline - Date.now()),
-      result: end && { winner: end.winner, reason: end.reason, ratings: publicRatings(end.ratings) },
+      division,
+      players: [publicRating(players[0].rating), publicRating(players[1].rating)],
+      connected: [absentUntil[0] === null, absentUntil[1] === null],
+      remainingMs: Math.max(0, turnDeadline - Date.now()),
+      result: end && { ...end, ratings: [publicRating(end.ratings[0]), publicRating(end.ratings[1])] },
     };
   }
 
-  private isConnected(seat: Seat, except: WebSocket): boolean {
-    return this.ctx.getWebSockets(String(seat)).some((ws) => ws !== except && ws.readyState === WebSocket.OPEN);
+  private openSockets(seat: Seat): WebSocket[] {
+    return this.ctx.getWebSockets(String(seat)).filter(isOpen);
   }
 
   private send(ws: WebSocket, message: MatchServerMessage): void {

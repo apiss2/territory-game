@@ -1,3 +1,4 @@
+import { errorMessage } from "./errors.js";
 import {
   CLOSE_REPLACED,
   SOCKET_PROTOCOL,
@@ -20,8 +21,10 @@ export type PvpStatus =
 
 export type PvpEvent = { type: "status"; status: PvpStatus } | { type: "rejected"; code: string };
 
+type Listener = (event: PvpEvent) => void;
+
 export interface PvpClient {
-  subscribe(listener: (event: PvpEvent) => void): () => void;
+  subscribe(listener: Listener): void;
   search(division: Division): Promise<void>;
   leave(): void;
   play(turn: number, id: number): void;
@@ -37,13 +40,10 @@ interface Session {
 }
 
 export class PlayerApi {
-  constructor(
-    private readonly serverUrl: string,
-    private readonly storage: Pick<Storage, "getItem" | "setItem">,
-  ) {}
+  constructor(private readonly serverUrl: string) {}
 
   async signIn(): Promise<Session> {
-    const token = this.storage.getItem(TOKEN_KEY);
+    const token = localStorage.getItem(TOKEN_KEY);
     const profile = token && (await this.fetchProfile(token));
     return token && profile ? { token, profile } : this.register();
   }
@@ -59,14 +59,14 @@ export class PlayerApi {
     const res = await fetch(`${this.serverUrl}/api/me`, { method: "POST" });
     if (!res.ok) throw new Error(`プレイヤー登録に失敗しました: ${res.status}`);
     const { token, player }: Registration = await res.json();
-    this.storage.setItem(TOKEN_KEY, token);
+    localStorage.setItem(TOKEN_KEY, token);
     return { token, profile: player };
   }
 }
 
 export class WsEngine implements PvpClient {
   private status: PvpStatus = { phase: "idle" };
-  private readonly listeners = new Set<(event: PvpEvent) => void>();
+  private readonly listeners = new Set<Listener>();
   private socket: WebSocket | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private attempts = 0;
@@ -77,9 +77,8 @@ export class WsEngine implements PvpClient {
     private readonly api: PlayerApi,
   ) {}
 
-  subscribe(listener: (event: PvpEvent) => void): () => void {
+  subscribe(listener: Listener): void {
     this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
   }
 
   async search(division: Division): Promise<void> {
@@ -93,7 +92,7 @@ export class WsEngine implements PvpClient {
       this.setStatus({ phase: "searching", division, standing: profile[division] });
       this.joinQueue(division, token);
     } catch (e) {
-      if (id === this.searchId) this.fail(e instanceof Error ? e.message : String(e));
+      if (id === this.searchId) this.fail(errorMessage(e));
     }
   }
 
@@ -158,11 +157,8 @@ export class WsEngine implements PvpClient {
   }
 
   private retry(connect: () => void): void {
-    if (this.attempts >= RETRY_DELAYS_MS.length) {
-      this.fail("サーバに接続できません");
-      return;
-    }
-    this.retryTimer = setTimeout(connect, RETRY_DELAYS_MS[this.attempts++]);
+    if (this.attempts >= RETRY_DELAYS_MS.length) this.fail("サーバに接続できません");
+    else this.retryTimer = setTimeout(connect, RETRY_DELAYS_MS[this.attempts++]);
   }
 
   private send(message: ClientMessage): void {
@@ -194,5 +190,5 @@ export class WsEngine implements PvpClient {
 
 export function createPvpClient(): PvpClient {
   const serverUrl = document.querySelector<HTMLMetaElement>('meta[name="tg-server"]')!.content;
-  return new WsEngine(serverUrl, new PlayerApi(serverUrl, localStorage));
+  return new WsEngine(serverUrl, new PlayerApi(serverUrl));
 }

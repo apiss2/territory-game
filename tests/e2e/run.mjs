@@ -1,17 +1,14 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { runInBrowser } from "./browser.mjs";
 import { Player, findMatch, playTurns } from "./player.mjs";
 import { assertLayout } from "../ui/layout-rules.mjs";
 import { startServers } from "./servers.mjs";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const { chromium } = createRequire(path.join(here, "../../server/package.json"))("playwright");
-const outDir = path.join(here, "out");
+const outDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "out");
 const GRACE_MS = 6_000;
-const BROWSER_CLOSE_LIMIT_MS = 3_000;
 
 function assertRatings(division, shown, before, after) {
   assert.ok(
@@ -101,25 +98,18 @@ const scenarios = { fullGame, reloadAndResign, disconnect };
 
 fs.mkdirSync(outDir, { recursive: true });
 const servers = await startServers({ DISCONNECT_GRACE_MS: String(GRACE_MS) });
-const browser = await chromium.launch();
-let failed = false;
-try {
-  for (const [name, scenario] of Object.entries(scenarios)) {
-    const startedAt = Date.now();
-    const players = await Promise.all(["A", "B"].map((id) => Player.open(browser, `${name} ${id}`, servers)));
-    await scenario(players);
-    assert.deepEqual(
-      players.flatMap((p) => p.errors),
-      [],
-    );
-    console.log(`OK ${name} (${((Date.now() - startedAt) / 1000).toFixed(1)}s)`);
-  }
-} catch (e) {
-  failed = true;
-  console.error("FAIL", e);
-  console.error(servers.log.join("").slice(-4000));
-} finally {
-  await Promise.race([browser.close(), new Promise((r) => setTimeout(r, BROWSER_CLOSE_LIMIT_MS))]);
-  await servers.stop();
-}
-process.exit(failed ? 1 : 0);
+await runInBrowser(
+  async (browser) => {
+    for (const [name, scenario] of Object.entries(scenarios)) {
+      const startedAt = Date.now();
+      const players = await Promise.all(["A", "B"].map((id) => Player.open(browser, `${name} ${id}`, servers)));
+      await scenario(players);
+      assert.deepEqual(
+        players.flatMap((p) => p.errors),
+        [],
+      );
+      console.log(`OK ${name} (${((Date.now() - startedAt) / 1000).toFixed(1)}s)`);
+    }
+  },
+  { cleanUp: servers.stop, describeFailure: () => servers.log.join("").slice(-4000) },
+);

@@ -1,3 +1,9 @@
+export type Seat = 0 | 1;
+export type Winner = Seat | -1;
+export type Level = 0 | 1 | 2;
+export type Form = 0 | 1 | 2;
+export type Sign = 1 | -1;
+
 export interface Card {
   rank: number;
   label: string;
@@ -5,36 +11,34 @@ export interface Card {
   value: number;
 }
 
-export interface Segment {
-  owner: 0 | 1;
+export interface Stroke {
   x1: number;
   y1: number;
   x2: number;
   y2: number;
   label: string;
+}
+
+export interface Segment extends Stroke {
+  owner: Seat;
   turn: number;
 }
 
 export interface Claim {
-  owner: 0 | 1;
+  owner: Seat;
   area: number;
   areaExact: string;
   turn: number;
   rings: [number, number][][];
 }
 
-export interface LegalMove {
+export interface LegalMove extends Stroke {
   id: number;
   i: number;
   j: number;
-  form: 0 | 1 | 2;
-  sa: 1 | -1;
-  sb: 1 | -1;
-  label: string;
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
+  form: Form;
+  sa: Sign;
+  sb: Sign;
 }
 
 export interface ScoredMove extends LegalMove {
@@ -42,13 +46,13 @@ export interface ScoredMove extends LegalMove {
 }
 
 export type HistoryEntry =
-  { type: "play"; player: 0 | 1; label: string; cards: string[]; gained: number } | { type: "pass"; player: 0 | 1 };
+  { type: "play"; player: Seat; label: string; cards: string[]; gained: number } | { type: "pass"; player: Seat };
 
 export interface PublicState {
   rules: { turns: number };
   turn: number;
-  current: 0 | 1;
-  first: 0 | 1;
+  current: Seat;
+  first: Seat;
   over: boolean;
   deckCount: number;
   segments: Segment[];
@@ -56,7 +60,7 @@ export interface PublicState {
   scores: [number, number];
   scoresExact: [string, string];
   history: HistoryEntry[];
-  winner: 0 | 1 | -1 | null;
+  winner: Winner | null;
 }
 
 export interface BoardState extends PublicState {
@@ -69,7 +73,7 @@ export interface State extends BoardState {
 }
 
 export interface PlayerView extends PublicState {
-  viewer: 0 | 1;
+  viewer: Seat;
   hand: Card[];
   oppHandCount: number;
   legal: LegalMove[];
