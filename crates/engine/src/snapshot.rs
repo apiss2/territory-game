@@ -1,100 +1,62 @@
-use tg_core::game::Action;
-use tg_core::{Form, Game, Move, Rng, Rules};
+use tg_core::{Action, Form, Game, Move, Rng, Rules};
 
 use crate::Session;
 
 const TAG: &str = "tg1";
+const MOVE_LEN: usize = 5;
 
-fn sign_char(s: i8) -> char {
-    if s < 0 {
-        '-'
-    } else {
-        '+'
-    }
-}
-
-fn encode_move(mv: &Move) -> String {
-    format!(
-        "{}{}{}{}{}",
-        mv.i,
-        mv.j,
-        mv.form as u8,
-        sign_char(mv.sa),
-        sign_char(mv.sb)
-    )
-}
-
-fn digit(b: u8) -> Option<u8> {
-    b.is_ascii_digit().then(|| b - b'0')
-}
-
-fn sign(b: u8) -> Option<i8> {
-    match b {
-        b'+' => Some(1),
-        b'-' => Some(-1),
-        _ => None,
-    }
+fn encode_move(Move { i, j, form, sa, sb }: &Move) -> String {
+    let sign = |s: &i8| if *s < 0 { '-' } else { '+' };
+    format!("{i}{j}{}{}{}", *form as u8, sign(sa), sign(sb))
 }
 
 fn decode_move(chunk: &[u8]) -> Option<Move> {
-    let [i, j, form, sa, sb] = chunk else {
+    let digit = |b: u8| b.is_ascii_digit().then(|| b - b'0');
+    let sign = |b: u8| match b {
+        b'+' => Some(1),
+        b'-' => Some(-1),
+        _ => None,
+    };
+    let &[i, j, form, sa, sb] = chunk else {
         return None;
     };
     Some(Move {
-        i: digit(*i)?,
-        j: digit(*j)?,
-        form: Form::from_u8(digit(*form)?)?,
-        sa: sign(*sa)?,
-        sb: sign(*sb)?,
+        i: digit(i)?,
+        j: digit(j)?,
+        form: *Form::ALL.get(digit(form)? as usize)?,
+        sa: sign(sa)?,
+        sb: sign(sb)?,
     })
-}
-
-fn decode_first(s: &str) -> Option<u8> {
-    match s {
-        "0" => Some(0),
-        "1" => Some(1),
-        _ => None,
-    }
 }
 
 fn decode(text: &str) -> Option<Session> {
     let parts: Vec<&str> = text.split(':').collect();
-    let [TAG, seed, first, ai, moves] = parts[..] else {
+    let [TAG, seed, first @ ("0" | "1"), ai, moves] = parts[..] else {
         return None;
     };
-    let seed = u64::from_str_radix(seed, 16).ok()?;
-    let ai_state = u64::from_str_radix(ai, 16).ok()?;
-    let mut game = Game::new(seed, decode_first(first)?, Rules::default());
-    for chunk in moves.as_bytes().chunks(5) {
+    let hex = |s| u64::from_str_radix(s, 16).ok();
+    let (seed, ai_rng) = (hex(seed)?, Rng::from_state(hex(ai)?));
+    let mut game = Game::new(seed, (first == "1").into(), Rules::default());
+    for chunk in moves.as_bytes().chunks(MOVE_LEN) {
         game.play(&decode_move(chunk)?).ok()?;
     }
-    Some(Session {
-        game,
-        seed,
-        ai_rng: Rng::from_state(ai_state),
-    })
+    Some(Session { game, seed, ai_rng })
 }
 
 impl Session {
-    pub fn export_snapshot(&self) -> String {
-        let moves: String = self
-            .game
-            .history
-            .iter()
-            .filter_map(|a| match a {
-                Action::Play { mv, .. } => Some(encode_move(mv)),
-                Action::Pass { .. } => None,
-            })
-            .collect();
+    pub fn export(&self) -> String {
+        let moves = self.game.history.iter().filter_map(|a| match a {
+            Action::Play { mv, .. } => Some(encode_move(mv)),
+            Action::Pass { .. } => None,
+        });
+        let (seed, first, ai) = (self.seed, self.game.first, self.ai_rng.state());
         format!(
-            "{TAG}:{:x}:{}:{:x}:{moves}",
-            self.seed,
-            self.game.first,
-            self.ai_rng.state()
+            "{TAG}:{seed:x}:{first}:{ai:x}:{}",
+            moves.collect::<String>()
         )
     }
 
-    pub fn import_snapshot(text: &str) -> Result<Session, String> {
+    pub fn import(text: &str) -> Result<Session, String> {
         decode(text).ok_or_else(|| "bad_snapshot".into())
     }
 }
@@ -108,15 +70,15 @@ mod tests {
         for seed in [0, 42, u64::MAX] {
             let mut original = Session::new(seed, (seed % 2) as u8);
             loop {
-                let text = original.export_snapshot();
-                let mut restored = Session::import_snapshot(&text).unwrap();
+                let text = original.export();
+                let mut restored = Session::import(&text).unwrap();
                 for viewer in [0, 1] {
                     assert_eq!(
                         restored.state_json_for(viewer),
                         original.state_json_for(viewer)
                     );
                 }
-                assert_eq!(restored.export_snapshot(), text);
+                assert_eq!(restored.export(), text);
                 if original.game.is_over() {
                     break;
                 }
@@ -128,7 +90,7 @@ mod tests {
     #[test]
     fn rejects_malformed_snapshots() {
         let good = "tg1:2a:0:7:";
-        assert!(Session::import_snapshot(good).is_ok());
+        assert!(Session::import(good).is_ok());
         for bad in [
             "",
             "tg1",
@@ -150,7 +112,7 @@ mod tests {
             "tg1:2a:0:7:あ+",
         ] {
             assert_eq!(
-                Session::import_snapshot(bad).err().as_deref(),
+                Session::import(bad).err().as_deref(),
                 Some("bad_snapshot"),
                 "{bad}"
             );
@@ -163,7 +125,7 @@ mod tests {
         while !s.game.is_over() {
             s.play(0).unwrap();
         }
-        let extended = format!("{}010++", s.export_snapshot());
-        assert!(Session::import_snapshot(&extended).is_err());
+        let extended = format!("{}010++", s.export());
+        assert!(Session::import(&extended).is_err());
     }
 }

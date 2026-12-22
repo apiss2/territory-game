@@ -5,7 +5,6 @@
 | 関数                                    | 引数                                                     | 戻り値                            |
 | --------------------------------------- | -------------------------------------------------------- | --------------------------------- |
 | `tg_new(seed_lo, seed_hi, first)`       | すべて u32。`first` は先攻（0 または 1）                 | 出力 JSON のバイト長              |
-| `tg_state()`                            | なし                                                     | 同上                              |
 | `tg_play(id)`                           | `state.legal[k].id`                                      | 同上                              |
 | `tg_cpu(level)`                         | 0 = 弱い, 1 = 普通, 2 = 強い。現在の手番を CPU が指す    | 同上                              |
 | `tg_state_for(viewer)`                  | 席番号（0 または 1）                                     | 視点付き State のバイト長         |
@@ -18,7 +17,7 @@
 読み取り例:
 
 ```ts
-const len = exports.tg_state();
+const len = exports.tg_play(id);
 const bytes = new Uint8Array(exports.memory.buffer, exports.tg_out_ptr(), len);
 const state = JSON.parse(new TextDecoder().decode(bytes));
 ```
@@ -35,18 +34,6 @@ const state = JSON.parse(new TextDecoder().decode(bytes));
 | `bad_snapshot`  | スナップショットを復元できない         |
 
 スナップショットには両者の手札と山札を復元できる情報が含まれます。
-
-## CLI ブリッジ
-
-`cargo run --release -p tg-cli -- bridge` を起動し、標準入力に1行ずつコマンドを送ると、1行の JSON で応答します。
-
-```
-new <seed> <first>
-state
-play <id>
-cpu <level>
-quit
-```
 
 ## State JSON
 

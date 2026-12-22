@@ -4,308 +4,209 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::geom::{Pt, Seg};
 use crate::rational::Q;
 
+type Edge = (usize, usize);
+
 #[derive(Clone, Debug)]
 pub struct Face {
     pub rings: Vec<Vec<Pt>>,
     pub area: Q,
 }
 
-pub fn even_odd(rings: &[Vec<Pt>], p: &Pt) -> bool {
-    let mut inside = false;
-    for ring in rings {
-        let n = ring.len();
-        for i in 0..n {
-            let a = &ring[i];
-            let b = &ring[(i + 1) % n];
-            if (a.y > p.y) != (b.y > p.y) {
-                let x = a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y);
-                if p.x < x {
-                    inside = !inside;
-                }
-            }
-        }
-    }
-    inside
+fn sides(ring: &[Pt]) -> impl Iterator<Item = (&Pt, &Pt)> {
+    ring.iter().zip(ring.iter().cycle().skip(1))
+}
+
+fn crossings(ring: &[Pt], y: Q) -> impl Iterator<Item = Q> + '_ {
+    sides(ring)
+        .filter(move |(a, b)| (a.y > y) != (b.y > y))
+        .map(move |(a, b)| a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y))
+}
+
+fn encloses(rings: &[Vec<Pt>], p: &Pt) -> bool {
+    let to_the_right = |ring| crossings(ring, p.y).filter(|x| p.x < *x).count();
+    rings.iter().map(|r| to_the_right(r)).sum::<usize>() % 2 == 1
 }
 
 fn twice_signed_area(ring: &[Pt]) -> Q {
-    let n = ring.len();
-    let mut s = Q::ZERO;
-    for i in 0..n {
-        let a = &ring[i];
-        let b = &ring[(i + 1) % n];
-        s = s + (a.x * b.y - b.x * a.y);
-    }
-    s
+    sides(ring).fold(Q::ZERO, |sum, (a, b)| sum + (a.x * b.y - b.x * a.y))
 }
 
 impl Face {
     pub fn contains(&self, p: &Pt) -> bool {
-        even_odd(&self.rings, p)
+        encloses(&self.rings, p)
     }
 
     pub fn interior_point(&self) -> Pt {
-        let mut ys: Vec<Q> = self.rings.iter().flatten().map(|p| p.y).collect();
-        ys.sort();
-        ys.dedup();
-        let y0 = Q::mid(ys[0], ys[1]);
-        let mut xs: Vec<Q> = Vec::new();
-        for ring in &self.rings {
-            let n = ring.len();
-            for i in 0..n {
-                let a = &ring[i];
-                let b = &ring[(i + 1) % n];
-                if (a.y > y0) != (b.y > y0) {
-                    xs.push(a.x + (y0 - a.y) * (b.x - a.x) / (b.y - a.y));
-                }
-            }
-        }
+        let ys: BTreeSet<Q> = self.rings.iter().flatten().map(|p| p.y).collect();
+        let mut lowest = ys.into_iter();
+        let y = Q::mid(lowest.next().unwrap(), lowest.next().unwrap());
+        let mut xs: Vec<Q> = self.rings.iter().flat_map(|r| crossings(r, y)).collect();
         xs.sort();
-        let mut cleaned: Vec<Q> = Vec::with_capacity(xs.len());
+        let mut walls: Vec<Q> = Vec::with_capacity(xs.len());
         for x in xs {
-            if cleaned.last() == Some(&x) {
-                cleaned.pop();
+            if walls.last() == Some(&x) {
+                walls.pop();
             } else {
-                cleaned.push(x);
+                walls.push(x);
             }
         }
-        Pt::new(Q::mid(cleaned[0], cleaned[1]), y0)
+        Pt::new(Q::mid(walls[0], walls[1]), y)
     }
 }
 
 pub fn split_points(s: &Seg, others: &[Seg]) -> Vec<Pt> {
-    let mut pts = vec![s.p, s.q];
-    for o in others {
-        if let Some(p) = s.intersect(o) {
-            pts.push(p);
-        }
-    }
+    let crossings = others.iter().filter_map(|o| s.intersect(o));
+    let mut pts: Vec<Pt> = crossings.chain([s.p, s.q]).collect();
     pts.sort();
     pts.dedup();
     pts
 }
 
-fn angle_cmp(a: &(Q, Q), b: &(Q, Q)) -> Ordering {
-    let half = |d: &(Q, Q)| -> u8 {
-        if d.1 > Q::ZERO || (d.1.is_zero() && d.0 > Q::ZERO) {
-            0
-        } else {
-            1
-        }
-    };
-    let (ha, hb) = (half(a), half(b));
-    if ha != hb {
-        return ha.cmp(&hb);
-    }
-    let cross = a.0 * b.1 - a.1 * b.0;
-    if cross > Q::ZERO {
-        Ordering::Less
-    } else if cross < Q::ZERO {
-        Ordering::Greater
-    } else {
-        Ordering::Equal
-    }
+struct Graph {
+    verts: Vec<Pt>,
+    edges: Vec<Edge>,
 }
 
-struct Dsu(Vec<usize>);
-
-impl Dsu {
-    fn find(&mut self, x: usize) -> usize {
-        let mut r = x;
-        while self.0[r] != r {
-            r = self.0[r];
-        }
-        let mut c = x;
-        while self.0[c] != r {
-            let n = self.0[c];
-            self.0[c] = r;
-            c = n;
-        }
-        r
-    }
-
-    fn union(&mut self, a: usize, b: usize) {
-        let (ra, rb) = (self.find(a), self.find(b));
-        if ra != rb {
-            self.0[ra] = rb;
-        }
-    }
-}
-
-fn build_graph(segs: &[Seg]) -> (Vec<Pt>, BTreeSet<(usize, usize)>) {
-    let mut vid: BTreeMap<Pt, usize> = BTreeMap::new();
-    let mut verts: Vec<Pt> = Vec::new();
-    let mut edges: BTreeSet<(usize, usize)> = BTreeSet::new();
-    for (i, s) in segs.iter().enumerate() {
-        let others: Vec<Seg> = segs
-            .iter()
-            .enumerate()
-            .filter(|(j, _)| *j != i)
-            .map(|(_, o)| *o)
-            .collect();
-        let pts = split_points(s, &others);
-        let ids: Vec<usize> = pts
-            .iter()
-            .map(|p| {
-                *vid.entry(*p).or_insert_with(|| {
-                    verts.push(*p);
+impl Graph {
+    fn new(segs: &[Seg]) -> Graph {
+        let mut ids: BTreeMap<Pt, usize> = BTreeMap::new();
+        let mut verts: Vec<Pt> = Vec::new();
+        let mut adj: Vec<BTreeSet<usize>> = Vec::new();
+        for s in segs {
+            let mut prev = None;
+            for p in split_points(s, segs) {
+                let v = *ids.entry(p).or_insert_with(|| {
+                    verts.push(p);
+                    adj.push(BTreeSet::new());
                     verts.len() - 1
-                })
-            })
-            .collect();
-        for w in ids.windows(2) {
-            edges.insert((w[0].min(w[1]), w[0].max(w[1])));
-        }
-    }
-    (verts, edges)
-}
-
-fn prune_leaves(nv: usize, edges: &BTreeSet<(usize, usize)>) -> Vec<(usize, usize)> {
-    let mut adj: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); nv];
-    for &(u, v) in edges {
-        adj[u].insert(v);
-        adj[v].insert(u);
-    }
-    let mut stack: Vec<usize> = (0..nv).filter(|&v| adj[v].len() == 1).collect();
-    while let Some(v) = stack.pop() {
-        if adj[v].len() != 1 {
-            continue;
-        }
-        let u = *adj[v].iter().next().unwrap();
-        adj[v].clear();
-        adj[u].remove(&v);
-        if adj[u].len() == 1 {
-            stack.push(u);
-        }
-    }
-    let mut alive = Vec::new();
-    for (u, nbrs) in adj.iter().enumerate() {
-        for &v in nbrs {
-            if u < v {
-                alive.push((u, v));
+                });
+                if let Some(u) = prev.replace(v) {
+                    adj[u].insert(v);
+                    adj[v].insert(u);
+                }
             }
         }
+        prune_leaves(&mut adj);
+        let edges = adj.iter().enumerate();
+        let edges = edges.flat_map(|(u, nbrs)| nbrs.range(u..).map(move |&v| (u, v)));
+        Graph {
+            edges: edges.collect(),
+            verts,
+        }
     }
-    alive.sort();
-    alive
-}
 
-fn trace_cycles(verts: &[Pt], alive_edges: &[(usize, usize)]) -> Vec<(Vec<usize>, Q)> {
-    let mut he_from = Vec::with_capacity(alive_edges.len() * 2);
-    let mut he_to = Vec::with_capacity(alive_edges.len() * 2);
-    for &(u, v) in alive_edges {
-        he_from.push(u);
-        he_to.push(v);
-        he_from.push(v);
-        he_to.push(u);
-    }
-    let nh = he_from.len();
-    let mut out: Vec<Vec<usize>> = vec![Vec::new(); verts.len()];
-    for h in 0..nh {
-        out[he_from[h]].push(h);
-    }
-    let dir = |h: usize| -> (Q, Q) {
-        let a = &verts[he_from[h]];
-        let b = &verts[he_to[h]];
+    fn direction(&self, (from, to): Edge) -> (Q, Q) {
+        let (a, b) = (self.verts[from], self.verts[to]);
         (b.x - a.x, b.y - a.y)
-    };
-    let mut pos: Vec<usize> = vec![0; nh];
-    for list in &mut out {
-        list.sort_by(|&a, &b| angle_cmp(&dir(a), &dir(b)));
-        for (k, &h) in list.iter().enumerate() {
-            pos[h] = k;
-        }
     }
-    let mut visited = vec![false; nh];
-    let mut cycles: Vec<(Vec<usize>, Q)> = Vec::new();
-    for start in 0..nh {
-        if visited[start] {
-            continue;
+
+    fn cycles(&self) -> Vec<Vec<usize>> {
+        let halves: Vec<Edge> = self
+            .edges
+            .iter()
+            .flat_map(|&(u, v)| [(u, v), (v, u)])
+            .collect();
+        let mut out: Vec<Vec<usize>> = vec![Vec::new(); self.verts.len()];
+        for (h, &(from, _)) in halves.iter().enumerate() {
+            out[from].push(h);
         }
-        let mut ring_v = Vec::new();
-        let mut h = start;
-        while !visited[h] {
-            visited[h] = true;
-            ring_v.push(he_from[h]);
-            let v = he_to[h];
-            let list = &out[v];
-            let k = pos[h ^ 1];
-            h = list[(k + list.len() - 1) % list.len()];
+        let mut pos = vec![0; halves.len()];
+        for list in &mut out {
+            list.sort_by(|&a, &b| angle_cmp(self.direction(halves[a]), self.direction(halves[b])));
+            for (k, &h) in list.iter().enumerate() {
+                pos[h] = k;
+            }
         }
-        let ring: Vec<Pt> = ring_v.iter().map(|&v| verts[v]).collect();
-        cycles.push((ring_v, twice_signed_area(&ring)));
+        let mut visited = vec![false; halves.len()];
+        let mut cycles = Vec::new();
+        for start in 0..halves.len() {
+            let mut ring = Vec::new();
+            let mut h = start;
+            while !visited[h] {
+                visited[h] = true;
+                let (from, to) = halves[h];
+                ring.push(from);
+                h = out[to][(pos[h ^ 1] + out[to].len() - 1) % out[to].len()];
+            }
+            if !ring.is_empty() {
+                cycles.push(ring);
+            }
+        }
+        cycles
     }
-    cycles
+
+    fn components(&self) -> Vec<usize> {
+        let mut component: Vec<usize> = (0..self.verts.len()).collect();
+        for &(u, v) in &self.edges {
+            let (from, to) = (component[u], component[v]);
+            if from != to {
+                for c in component.iter_mut().filter(|c| **c == from) {
+                    *c = to;
+                }
+            }
+        }
+        component
+    }
+
+    fn faces(&self) -> Vec<Face> {
+        let component = self.components();
+        let mut faces: Vec<(Face, usize)> = Vec::new();
+        let mut holes: Vec<(Face, usize)> = Vec::new();
+        for cycle in self.cycles() {
+            let ring: Vec<Pt> = cycle.iter().map(|&v| self.verts[v]).collect();
+            let area = twice_signed_area(&ring) / Q::int(2);
+            let target = if area > Q::ZERO {
+                &mut faces
+            } else {
+                &mut holes
+            };
+            let rings = vec![ring];
+            target.push((Face { rings, area }, component[cycle[0]]));
+        }
+        for (hole, comp) in holes {
+            let around = faces
+                .iter_mut()
+                .filter(|(f, c)| *c != comp && encloses(&f.rings[..1], &hole.rings[0][0]))
+                .min_by_key(|(f, _)| twice_signed_area(&f.rings[0]));
+            if let Some((face, _)) = around {
+                face.rings.extend(hole.rings);
+                face.area = face.area + hole.area;
+            }
+        }
+        faces.into_iter().map(|(f, _)| f).collect()
+    }
 }
 
-fn assign_holes(
-    verts: &[Pt],
-    alive_edges: &[(usize, usize)],
-    cycles: Vec<(Vec<usize>, Q)>,
-) -> Vec<Face> {
-    let mut dsu = Dsu((0..verts.len()).collect());
-    for &(u, v) in alive_edges {
-        dsu.union(u, v);
-    }
-    let ring_pts = |c: &[usize]| -> Vec<Pt> { c.iter().map(|&v| verts[v]).collect() };
-    let mut faces: Vec<(Face, usize)> = Vec::new();
-    let mut holes: Vec<(Vec<Pt>, usize, Q)> = Vec::new();
-    for (ring_v, a2) in cycles {
-        let comp = dsu.find(ring_v[0]);
-        if a2 > Q::ZERO {
-            faces.push((
-                Face {
-                    rings: vec![ring_pts(&ring_v)],
-                    area: a2 / Q::int(2),
-                },
-                comp,
-            ));
-        } else if a2 < Q::ZERO {
-            holes.push((ring_pts(&ring_v), comp, a2.abs() / Q::int(2)));
-        }
-    }
-    for (ring, comp, area) in holes {
-        let probe = ring[0];
-        let mut best: Option<(usize, Q)> = None;
-        for (i, (f, fc)) in faces.iter().enumerate() {
-            if *fc == comp || !even_odd(&f.rings[..1], &probe) {
-                continue;
-            }
-            let a = outer_area(f);
-            if best.map_or(true, |(_, ba)| a < ba) {
-                best = Some((i, a));
+fn angle_cmp(a: (Q, Q), b: (Q, Q)) -> Ordering {
+    let lower_half = |(x, y): (Q, Q)| y < Q::ZERO || (y.is_zero() && x < Q::ZERO);
+    lower_half(a)
+        .cmp(&lower_half(b))
+        .then_with(|| (a.1 * b.0).cmp(&(a.0 * b.1)))
+}
+
+fn prune_leaves(adj: &mut [BTreeSet<usize>]) {
+    let mut stack: Vec<usize> = (0..adj.len()).filter(|&v| adj[v].len() == 1).collect();
+    while let Some(v) = stack.pop() {
+        if let Some(u) = adj[v].pop_first() {
+            adj[u].remove(&v);
+            if adj[u].len() == 1 {
+                stack.push(u);
             }
         }
-        if let Some((b, _)) = best {
-            let f = &mut faces[b].0;
-            f.rings.push(ring);
-            f.area = f.area - area;
-        }
     }
-    faces.into_iter().map(|(f, _)| f).collect()
 }
 
 pub fn bounded_faces(segs: &[Seg]) -> Vec<Face> {
-    let (verts, edges) = build_graph(segs);
-    let alive_edges = prune_leaves(verts.len(), &edges);
-    if alive_edges.is_empty() {
-        return Vec::new();
-    }
-    let cycles = trace_cycles(&verts, &alive_edges);
-    assign_holes(&verts, &alive_edges, cycles)
-}
-
-fn outer_area(f: &Face) -> Q {
-    twice_signed_area(&f.rings[0])
+    Graph::new(segs).faces()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::geom::{Line, BOARD};
+    use crate::geom::Line;
 
     fn full(a: i64, b: i64, c: i64) -> Seg {
-        Seg::clip(Line::new(a, b, c).unwrap(), BOARD).unwrap()
+        Seg::clip(Line::new(a, b, c).unwrap()).unwrap()
     }
 
     #[test]

@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use crate::arrangement::{bounded_faces, split_points, Face};
 use crate::cards::{shuffled_deck, Card};
-use crate::geom::{Line, Pt, Seg, BOARD};
+use crate::geom::{Line, Pt, Seg};
 use crate::rational::Q;
 use crate::rng::Rng;
 
@@ -30,15 +30,6 @@ pub enum Form {
 
 impl Form {
     pub const ALL: [Form; 3] = [Form::Normal, Form::Reciprocal, Form::Swapped];
-
-    pub fn from_u8(v: u8) -> Option<Form> {
-        match v {
-            0 => Some(Form::Normal),
-            1 => Some(Form::Reciprocal),
-            2 => Some(Form::Swapped),
-            _ => None,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -50,60 +41,47 @@ pub struct Move {
     pub sb: i8,
 }
 
-pub fn make_line(va: i64, vb: i64, form: Form, sa: i8, sb: i8) -> Option<Line> {
-    let (sa, sb) = (sa as i64, sb as i64);
-    match form {
-        Form::Normal => Line::new(sa * va, -1, -sb * vb),
-        Form::Reciprocal => {
-            if va == 0 {
-                None
-            } else {
-                Line::new(sa, -va, -sb * va * vb)
-            }
+#[derive(Clone, Copy, Debug)]
+pub struct Equation {
+    pub form: Form,
+    pub a: i64,
+    pub b: i64,
+    pub sa: i8,
+    pub sb: i8,
+}
+
+impl Equation {
+    pub fn line(&self) -> Option<Line> {
+        let Equation { form, a, b, .. } = *self;
+        let (sa, sb) = (self.sa as i64, self.sb as i64);
+        match form {
+            Form::Normal => Line::new(sa * a, -1, -sb * b),
+            Form::Reciprocal if a == 0 => None,
+            Form::Reciprocal => Line::new(sa, -a, -sb * a * b),
+            Form::Swapped => Line::new(1, -sa * a, sb * b),
         }
-        Form::Swapped => Line::new(1, -sa * va, sb * vb),
     }
-}
 
-fn slope_term(va: i64, form: Form, sa: i8, var: &str) -> String {
-    match form {
-        Form::Reciprocal => {
-            let sign = if sa < 0 { "-" } else { "" };
-            if va == 1 {
-                format!("{sign}{var}")
-            } else {
-                format!("{sign}(1/{va}){var}")
-            }
+    pub fn label(&self) -> String {
+        let (lhs, var) = match self.form {
+            Form::Swapped => ("x", "y"),
+            _ => ("y", "x"),
+        };
+        let term = match (self.form, self.sa as i64 * self.a) {
+            (_, 0) => String::new(),
+            (_, 1) => var.into(),
+            (_, -1) => format!("-{var}"),
+            (Form::Reciprocal, k) if k < 0 => format!("-(1/{}){var}", self.a),
+            (Form::Reciprocal, k) => format!("(1/{k}){var}"),
+            (_, k) => format!("{k}{var}"),
+        };
+        match self.sb as i64 * self.b {
+            c if term.is_empty() => format!("{lhs} = {c}"),
+            0 => format!("{lhs} = {term}"),
+            c if c < 0 => format!("{lhs} = {term} - {}", -c),
+            c => format!("{lhs} = {term} + {c}"),
         }
-        _ => match sa as i64 * va {
-            0 => String::new(),
-            1 => var.to_string(),
-            -1 => format!("-{var}"),
-            k => format!("{k}{var}"),
-        },
     }
-}
-
-fn format_rhs(term: String, c: i64) -> String {
-    if term.is_empty() {
-        format!("{c}")
-    } else if c > 0 {
-        format!("{term} + {c}")
-    } else if c < 0 {
-        format!("{term} - {}", -c)
-    } else {
-        term
-    }
-}
-
-pub fn line_label(va: i64, vb: i64, form: Form, sa: i8, sb: i8) -> String {
-    let (lhs, var) = match form {
-        Form::Swapped => ("x", "y"),
-        _ => ("y", "x"),
-    };
-    let term = slope_term(va, form, sa, var);
-    let rhs = format_rhs(term, sb as i64 * vb);
-    format!("{lhs} = {rhs}")
 }
 
 #[derive(Clone, Debug)]
@@ -162,20 +140,8 @@ pub struct Game {
     pub history: Vec<Action>,
 }
 
-fn blocked_faces(placed: &[Placed], player: u8, own: &[Seg], faces: &[Face]) -> Vec<bool> {
-    let mut blocked = vec![false; faces.len()];
-    for p in placed.iter().filter(|p| p.owner != player) {
-        let pts = split_points(&p.seg, own);
-        for w in pts.windows(2) {
-            let m = Pt::mid(&w[0], &w[1]);
-            for (k, f) in faces.iter().enumerate() {
-                if !blocked[k] && f.contains(&m) {
-                    blocked[k] = true;
-                }
-            }
-        }
-    }
-    blocked
+fn total_area<'a>(faces: impl IntoIterator<Item = &'a Face>) -> Q {
+    faces.into_iter().fold(Q::ZERO, |sum, f| sum + f.area)
 }
 
 impl Game {
@@ -211,75 +177,44 @@ impl Game {
     }
 
     pub fn score(&self, player: u8) -> Q {
-        self.claims
-            .iter()
-            .filter(|c| c.owner == player)
-            .fold(Q::ZERO, |a, c| a + c.face.area)
+        let own = self.claims.iter().filter(|c| c.owner == player);
+        total_area(own.map(|c| &c.face))
     }
 
-    pub fn move_segment(&self, player: u8, mv: &Move) -> Result<Seg, PlayError> {
+    pub fn equation(&self, player: u8, mv: &Move) -> Option<Equation> {
+        let hand = &self.hands[player as usize];
+        let value = |k: u8| hand.get(k as usize).map(Card::value);
+        let Move { i, j, form, sa, sb } = *mv;
+        let (a, b) = value(i).zip(value(j)).filter(|_| i != j)?;
+        Some(Equation { form, a, b, sa, sb })
+    }
+
+    fn move_segment(&self, player: u8, mv: &Move) -> Result<Seg, PlayError> {
         if self.is_over() {
             return Err(PlayError::GameOver);
         }
-        let hand = &self.hands[player as usize];
-        let (i, j) = (mv.i as usize, mv.j as usize);
-        if i == j || i >= hand.len() || j >= hand.len() {
-            return Err(PlayError::BadCardIndex);
-        }
-        let line = make_line(hand[i].value(), hand[j].value(), mv.form, mv.sa, mv.sb)
-            .ok_or(PlayError::NoSuchLine)?;
-        let seg = Seg::clip(line, BOARD).ok_or(PlayError::OutOfArea)?;
+        let equation = self.equation(player, mv).ok_or(PlayError::BadCardIndex)?;
+        let line = equation.line().ok_or(PlayError::NoSuchLine)?;
+        let seg = Seg::clip(line).ok_or(PlayError::OutOfArea)?;
         if self.placed.iter().any(|p| p.seg.line == line) {
             return Err(PlayError::DuplicateLine);
         }
         Ok(seg)
     }
 
-    pub fn move_label(&self, player: u8, mv: &Move) -> String {
-        let hand = &self.hands[player as usize];
-        line_label(
-            hand[mv.i as usize].value(),
-            hand[mv.j as usize].value(),
-            mv.form,
-            mv.sa,
-            mv.sb,
-        )
-    }
-
-    fn collect_pair_moves(
-        &self,
-        player: u8,
-        i: u8,
-        j: u8,
-        seen: &mut BTreeSet<(u8, u8, Form, Line)>,
-        out: &mut Vec<LegalMove>,
-    ) {
-        for form in Form::ALL {
-            for sa in [1i8, -1] {
-                for sb in [1i8, -1] {
-                    let mv = Move { i, j, form, sa, sb };
-                    if let Ok(seg) = self.move_segment(player, &mv) {
-                        if seen.insert((i, j, form, seg.line)) {
-                            out.push(LegalMove { mv, seg });
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     pub fn legal_moves(&self) -> Vec<LegalMove> {
-        if self.is_over() {
-            return Vec::new();
-        }
         let player = self.current();
         let n = self.hands[player as usize].len() as u8;
-        let mut seen: BTreeSet<(u8, u8, Form, Line)> = BTreeSet::new();
-        let mut out = Vec::new();
-        for i in 0..n {
-            for j in 0..n {
-                if i != j {
-                    self.collect_pair_moves(player, i, j, &mut seen, &mut out);
+        let pairs = (0..n).flat_map(|i| (0..n).map(move |j| (i, j)));
+        let mut out: Vec<LegalMove> = Vec::new();
+        for ((i, j), form) in pairs.flat_map(|pair| Form::ALL.map(|form| (pair, form))) {
+            let group = out.len();
+            for (sa, sb) in [(1, 1), (1, -1), (-1, 1), (-1, -1)] {
+                let mv = Move { i, j, form, sa, sb };
+                if let Ok(seg) = self.move_segment(player, &mv) {
+                    if out[group..].iter().all(|m| m.seg.line != seg.line) {
+                        out.push(LegalMove { mv, seg });
+                    }
                 }
             }
         }
@@ -294,60 +229,49 @@ impl Game {
             .collect()
     }
 
-    pub fn new_claims_with(&self, player: u8, seg: &Seg) -> Vec<Face> {
-        let mut own: Vec<Seg> = self
-            .placed
-            .iter()
-            .filter(|p| p.owner == player)
-            .map(|p| p.seg)
-            .collect();
+    fn new_claims_with(&self, player: u8, seg: &Seg) -> Vec<Face> {
+        let (own, others): (Vec<&Placed>, Vec<&Placed>) =
+            self.placed.iter().partition(|p| p.owner == player);
+        let mut own: Vec<Seg> = own.iter().map(|p| p.seg).collect();
         if own.iter().filter(|s| s.intersect(seg).is_some()).count() < 2 {
             return Vec::new();
         }
         own.push(*seg);
-        let faces = bounded_faces(&own);
-        if faces.is_empty() {
-            return faces;
+        let mut barriers: Vec<Pt> = Vec::new();
+        for p in others {
+            let pieces = split_points(&p.seg, &own);
+            barriers.extend(pieces.windows(2).map(|w| Pt::mid(&w[0], &w[1])));
         }
-        let blocked = blocked_faces(&self.placed, player, &own, &faces);
+        let mut faces = bounded_faces(&own);
+        faces.retain(|f| {
+            let inside = f.interior_point();
+            !barriers.iter().any(|m| f.contains(m))
+                && !self.claims.iter().any(|c| c.face.contains(&inside))
+        });
         faces
-            .into_iter()
-            .zip(blocked)
-            .filter(|(f, b)| {
-                if *b {
-                    return false;
-                }
-                let ip = f.interior_point();
-                !self.claims.iter().any(|c| c.face.contains(&ip))
-            })
-            .map(|(f, _)| f)
-            .collect()
     }
 
     pub fn gain_with(&self, player: u8, seg: &Seg) -> Q {
-        self.new_claims_with(player, seg)
-            .iter()
-            .fold(Q::ZERO, |a, f| a + f.area)
+        total_area(&self.new_claims_with(player, seg))
     }
 
     pub fn play(&mut self, mv: &Move) -> Result<Q, PlayError> {
         let player = self.current();
         let seg = self.move_segment(player, mv)?;
-        let label = self.move_label(player, mv);
+        let label = self.equation(player, mv).unwrap().label();
         let faces = self.new_claims_with(player, &seg);
-        let gained = faces.iter().fold(Q::ZERO, |a, f| a + f.area);
-        for face in faces {
-            self.claims.push(Claim {
-                owner: player,
-                face,
-                turn: self.turn,
-            });
-        }
+        let gained = total_area(&faces);
+        let turn = self.turn;
+        self.claims.extend(faces.into_iter().map(|face| Claim {
+            owner: player,
+            face,
+            turn,
+        }));
         self.placed.push(Placed {
             owner: player,
             seg,
             label: label.clone(),
-            turn: self.turn,
+            turn,
         });
 
         let hand = &mut self.hands[player as usize];
@@ -355,11 +279,7 @@ impl Game {
         let cards = [hand[i], hand[j]];
         hand.remove(i.max(j));
         hand.remove(i.min(j));
-        for _ in 0..2 {
-            if let Some(c) = self.deck.pop() {
-                hand.push(c);
-            }
-        }
+        hand.extend((0..2).filter_map(|_| self.deck.pop()));
         self.history.push(Action::Play {
             player,
             mv: *mv,
@@ -384,8 +304,7 @@ impl Game {
     pub fn determinize(&self, viewer: u8, rng: &mut Rng) -> Game {
         let mut g = self.clone();
         let opp = (1 - viewer) as usize;
-        let mut unseen: Vec<Card> = g.deck.drain(..).collect();
-        unseen.extend(g.hands[opp].drain(..));
+        let mut unseen = [g.deck, std::mem::take(&mut g.hands[opp])].concat();
         unseen.sort_by_key(|c| (c.rank, c.suit));
         rng.shuffle(&mut unseen);
         let n = self.hands[opp].len();
@@ -398,10 +317,27 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cards::Card;
 
     fn c(rank: u8) -> Card {
         Card { rank, suit: 0 }
+    }
+
+    fn mv(i: u8, j: u8, form: Form, sa: i8, sb: i8) -> Move {
+        Move { i, j, form, sa, sb }
+    }
+
+    fn eq(form: Form, a: i64, b: i64, sa: i8, sb: i8) -> Equation {
+        Equation { form, a, b, sa, sb }
+    }
+
+    fn on(l: &Line, p: &Pt) -> bool {
+        Q::int(l.a) * p.x + Q::int(l.b) * p.y == Q::int(l.c)
+    }
+
+    fn draw(g: &mut Game, a: i64, b: i64, c: i64) -> Q {
+        let line = Line::new(a, b, c).unwrap();
+        let found = g.legal_moves().into_iter().find(|m| m.seg.line == line);
+        g.play(&found.expect("move not found").mv).unwrap()
     }
 
     fn fixed(h0: &[u8], h1: &[u8], rules: Rules) -> Game {
@@ -413,35 +349,29 @@ mod tests {
 
     #[test]
     fn labels() {
-        assert_eq!(line_label(8, 5, Form::Normal, 1, 1), "y = 8x + 5");
-        assert_eq!(line_label(8, 5, Form::Reciprocal, -1, 1), "y = -(1/8)x + 5");
-        assert_eq!(line_label(8, 5, Form::Swapped, 1, -1), "x = 8y - 5");
-        assert_eq!(line_label(0, 5, Form::Normal, 1, -1), "y = -5");
-        assert_eq!(line_label(1, 0, Form::Normal, -1, 1), "y = -x");
-        assert_eq!(line_label(0, 0, Form::Swapped, 1, 1), "x = 0");
+        assert_eq!(eq(Form::Normal, 8, 5, 1, 1).label(), "y = 8x + 5");
+        assert_eq!(eq(Form::Reciprocal, 8, 5, -1, 1).label(), "y = -(1/8)x + 5");
+        assert_eq!(eq(Form::Swapped, 8, 5, 1, -1).label(), "x = 8y - 5");
+        assert_eq!(eq(Form::Normal, 0, 5, 1, -1).label(), "y = -5");
+        assert_eq!(eq(Form::Normal, 1, 0, -1, 1).label(), "y = -x");
+        assert_eq!(eq(Form::Swapped, 0, 0, 1, 1).label(), "x = 0");
     }
 
     #[test]
     fn lines_match_forms() {
-        let l = make_line(8, 5, Form::Normal, 1, 1).unwrap();
-        assert!(l.contains(&Pt::int(0, 5)) && l.contains(&Pt::int(1, 13)));
-        let l = make_line(8, 5, Form::Reciprocal, -1, 1).unwrap();
-        assert!(l.contains(&Pt::int(8, 4)) && l.contains(&Pt::int(0, 5)));
-        let l = make_line(8, 5, Form::Swapped, 1, -1).unwrap();
-        assert!(l.contains(&Pt::int(3, 1)) && l.contains(&Pt::int(-5, 0)));
-        assert!(make_line(0, 5, Form::Reciprocal, 1, 1).is_none());
+        let l = eq(Form::Normal, 8, 5, 1, 1).line().unwrap();
+        assert!(on(&l, &Pt::int(0, 5)) && on(&l, &Pt::int(1, 13)));
+        let l = eq(Form::Reciprocal, 8, 5, -1, 1).line().unwrap();
+        assert!(on(&l, &Pt::int(8, 4)) && on(&l, &Pt::int(0, 5)));
+        let l = eq(Form::Swapped, 8, 5, 1, -1).line().unwrap();
+        assert!(on(&l, &Pt::int(3, 1)) && on(&l, &Pt::int(-5, 0)));
+        assert!(eq(Form::Reciprocal, 0, 5, 1, 1).line().is_none());
     }
 
     #[test]
     fn opening_uses_full_board() {
         let mut g = fixed(&[1, 2, 3, 4, 5, 6], &[1, 2, 3, 4, 5, 6], Rules::default());
-        let mv = Move {
-            i: 0,
-            j: 2,
-            form: Form::Normal,
-            sa: -1,
-            sb: 1,
-        };
+        let mv = mv(0, 2, Form::Normal, -1, 1);
         assert_eq!(g.play(&mv), Ok(Q::ZERO));
         assert_eq!(g.placed[0].seg.p, Pt::int(-7, 10));
         assert_eq!(g.placed[0].seg.q, Pt::int(10, -7));
@@ -454,21 +384,8 @@ mod tests {
         let mut g = fixed(&[1, 12, 3, 4, 5, 6], &[1, 13, 3, 4, 5, 6], Rules::default());
         g.turn = 1;
         g.first = 1;
-        g.play(&Move {
-            i: 0,
-            j: 1,
-            form: Form::Normal,
-            sa: 1,
-            sb: 1,
-        })
-        .unwrap();
-        let r = g.play(&Move {
-            i: 0,
-            j: 1,
-            form: Form::Swapped,
-            sa: 1,
-            sb: 1,
-        });
+        g.play(&mv(0, 1, Form::Normal, 1, 1)).unwrap();
+        let r = g.play(&mv(0, 1, Form::Swapped, 1, 1));
         assert_eq!(r, Err(PlayError::DuplicateLine));
     }
 
@@ -481,22 +398,11 @@ mod tests {
         );
         g.turn = 2;
         g.rules.turns = 16;
-        g.play(&Move {
-            i: 0,
-            j: 1,
-            form: Form::Normal,
-            sa: 1,
-            sb: 1,
-        })
-        .unwrap();
-        let p1 = Game::find_move(&g, |l| l == Line::new(10, -1, -10).unwrap());
-        g.play(&p1).unwrap();
-        let x0 = Game::find_move(&g, |l| l == Line::new(1, 0, 0).unwrap());
-        g.play(&x0).unwrap();
-        let p1b = Game::find_move(&g, |l| l == Line::new(10, 1, -10).unwrap());
-        g.play(&p1b).unwrap();
-        let tri = Game::find_move(&g, |l| l == Line::new(1, 1, 4).unwrap());
-        let gained = g.play(&tri).unwrap();
+        g.play(&mv(0, 1, Form::Normal, 1, 1)).unwrap();
+        draw(&mut g, 10, -1, -10);
+        draw(&mut g, 1, 0, 0);
+        draw(&mut g, 10, 1, -10);
+        let gained = draw(&mut g, 1, 1, 4);
         assert_eq!(gained, Q::int(8));
         assert_eq!(g.score(0), Q::int(8));
     }
@@ -509,17 +415,11 @@ mod tests {
             Rules::default(),
         );
         g.turn = 2;
-        g.play(&Game::find_move(&g, |l| l == Line::new(0, 1, 0).unwrap()))
-            .unwrap();
-        g.play(&Game::find_move(&g, |l| l == Line::new(1, -1, -1).unwrap()))
-            .unwrap();
-        g.play(&Game::find_move(&g, |l| l == Line::new(1, 0, 0).unwrap()))
-            .unwrap();
-        g.play(&Game::find_move(&g, |l| l == Line::new(1, -1, 1).unwrap()))
-            .unwrap();
-        let gained = g
-            .play(&Game::find_move(&g, |l| l == Line::new(1, 1, 4).unwrap()))
-            .unwrap();
+        draw(&mut g, 0, 1, 0);
+        draw(&mut g, 1, -1, -1);
+        draw(&mut g, 1, 0, 0);
+        draw(&mut g, 1, -1, 1);
+        let gained = draw(&mut g, 1, 1, 4);
         assert_eq!(gained, Q::ZERO);
     }
 
@@ -532,44 +432,20 @@ mod tests {
         );
         g.deck = vec![c(1); 20];
         g.turn = 0;
-        assert_eq!(
-            g.play(&Game::find_move(&g, |l| l == Line::new(0, 1, 0).unwrap()))
-                .unwrap(),
-            Q::ZERO
-        );
-        g.hands[1] = vec![c(10), c(10), c(10), c(10), c(10), c(10)];
-        assert_eq!(
-            g.play(&Game::find_move(&g, |l| l == Line::new(10, -1, -10).unwrap()))
-                .unwrap(),
-            Q::ZERO
-        );
-        assert_eq!(
-            g.play(&Game::find_move(&g, |l| l == Line::new(1, 0, 0).unwrap()))
-                .unwrap(),
-            Q::ZERO
-        );
-        g.hands[1] = vec![c(10), c(10), c(10), c(10), c(10), c(10)];
-        assert_eq!(
-            g.play(&Game::find_move(&g, |l| l == Line::new(10, 1, -10).unwrap()))
-                .unwrap(),
-            Q::ZERO
-        );
-        let gained = g
-            .play(&Game::find_move(&g, |l| l == Line::new(1, 1, 4).unwrap()))
-            .unwrap();
+        assert_eq!(draw(&mut g, 0, 1, 0), Q::ZERO);
+        g.hands[1] = vec![c(10); 6];
+        assert_eq!(draw(&mut g, 10, -1, -10), Q::ZERO);
+        assert_eq!(draw(&mut g, 1, 0, 0), Q::ZERO);
+        g.hands[1] = vec![c(10); 6];
+        assert_eq!(draw(&mut g, 10, 1, -10), Q::ZERO);
+        let gained = draw(&mut g, 1, 1, 4);
         assert_eq!(gained, Q::int(8));
         assert_eq!(g.score(0), Q::int(8));
         g.hands[1] = vec![c(1), c(1), c(10), c(10), c(10), c(10)];
-        assert_eq!(
-            g.play(&Game::find_move(&g, |l| l == Line::new(1, -1, -1).unwrap()))
-                .unwrap(),
-            Q::ZERO
-        );
+        assert_eq!(draw(&mut g, 1, -1, -1), Q::ZERO);
         assert_eq!(g.score(0), Q::int(8));
         g.hands[0] = vec![c(1), c(12), c(10), c(10), c(10), c(10)];
-        let gained2 = g
-            .play(&Game::find_move(&g, |l| l == Line::new(1, -1, 0).unwrap()))
-            .unwrap();
+        let gained2 = draw(&mut g, 1, -1, 0);
         assert_eq!(gained2, Q::ZERO);
         assert_eq!(g.score(0), Q::int(8));
     }
@@ -594,55 +470,25 @@ mod tests {
     fn play_error_variants() {
         let mut g = fixed(&[12, 5, 1, 2, 3, 4], &[1, 2, 3, 4, 5, 6], Rules::default());
         assert_eq!(
-            g.play(&Move {
-                i: 0,
-                j: 0,
-                form: Form::Normal,
-                sa: 1,
-                sb: 1
-            }),
+            g.play(&mv(0, 0, Form::Normal, 1, 1)),
             Err(PlayError::BadCardIndex)
         );
         assert_eq!(
-            g.play(&Move {
-                i: 0,
-                j: 6,
-                form: Form::Normal,
-                sa: 1,
-                sb: 1
-            }),
+            g.play(&mv(0, 6, Form::Normal, 1, 1)),
             Err(PlayError::BadCardIndex)
         );
         assert_eq!(
-            g.play(&Move {
-                i: 0,
-                j: 1,
-                form: Form::Reciprocal,
-                sa: 1,
-                sb: 1
-            }),
+            g.play(&mv(0, 1, Form::Reciprocal, 1, 1)),
             Err(PlayError::NoSuchLine)
         );
         let mut g_out = fixed(&[12, 10, 1, 2, 3, 4], &[1, 2, 3, 4, 5, 6], Rules::default());
         assert_eq!(
-            g_out.play(&Move {
-                i: 0,
-                j: 1,
-                form: Form::Normal,
-                sa: 1,
-                sb: 1
-            }),
+            g_out.play(&mv(0, 1, Form::Normal, 1, 1)),
             Err(PlayError::OutOfArea)
         );
         g.rules.turns = 0;
         assert_eq!(
-            g.play(&Move {
-                i: 2,
-                j: 3,
-                form: Form::Normal,
-                sa: 1,
-                sb: 1
-            }),
+            g.play(&mv(2, 3, Form::Normal, 1, 1)),
             Err(PlayError::GameOver)
         );
         assert!(g.legal_moves().is_empty());
@@ -656,29 +502,19 @@ mod tests {
             Rules::default(),
         );
         g.turn = 2;
-        g.play(&Game::find_move(&g, |l| l == Line::new(0, 1, 0).unwrap()))
-            .unwrap();
-        g.play(&Game::find_move(&g, |l| l == Line::new(1, 0, 4).unwrap()))
-            .unwrap();
-        g.play(&Game::find_move(&g, |l| l == Line::new(1, 0, 0).unwrap()))
-            .unwrap();
-        g.hands[1] = vec![c(10), c(10), c(10), c(10), c(10), c(10)];
-        g.play(&Game::find_move(&g, |l| {
-            l == Line::new(10, 1, -10).unwrap()
-        }))
-        .unwrap();
-        let gained = g
-            .play(&Game::find_move(&g, |l| l == Line::new(1, 1, 4).unwrap()))
-            .unwrap();
+        draw(&mut g, 0, 1, 0);
+        draw(&mut g, 1, 0, 4);
+        draw(&mut g, 1, 0, 0);
+        g.hands[1] = vec![c(10); 6];
+        draw(&mut g, 10, 1, -10);
+        let gained = draw(&mut g, 1, 1, 4);
         assert_eq!(gained, Q::int(8));
     }
 
     #[test]
     fn board_edges_never_close_region() {
         let mut g = fixed(&[12, 13, 1, 2, 3, 4], &[1, 2, 3, 4, 5, 6], Rules::default());
-        let gained = g
-            .play(&Game::find_move(&g, |l| l == Line::new(0, 1, 0).unwrap()))
-            .unwrap();
+        let gained = draw(&mut g, 0, 1, 0);
         assert_eq!(gained, Q::ZERO);
     }
 
@@ -696,13 +532,13 @@ mod tests {
             placed: vec![
                 Placed {
                     owner: 0,
-                    seg: Seg::clip(Line::new(0, 1, 0).unwrap(), BOARD).unwrap(),
+                    seg: Seg::clip(Line::new(0, 1, 0).unwrap()).unwrap(),
                     label: "y = 0".into(),
                     turn: 0,
                 },
                 Placed {
                     owner: 1,
-                    seg: Seg::clip(Line::new(1, 0, 0).unwrap(), BOARD).unwrap(),
+                    seg: Seg::clip(Line::new(1, 0, 0).unwrap()).unwrap(),
                     label: "x = 0".into(),
                     turn: 1,
                 },
@@ -717,24 +553,10 @@ mod tests {
     }
 
     #[test]
-    fn form_and_label_edge_cases() {
-        assert_eq!(Form::from_u8(0), Some(Form::Normal));
-        assert_eq!(Form::from_u8(1), Some(Form::Reciprocal));
-        assert_eq!(Form::from_u8(2), Some(Form::Swapped));
-        assert_eq!(Form::from_u8(3), None);
-        assert_eq!(line_label(1, 2, Form::Reciprocal, 1, 1), "y = x + 2");
-        assert_eq!(line_label(2, 0, Form::Reciprocal, -1, 1), "y = -(1/2)x");
-        assert_eq!(line_label(1, 3, Form::Normal, 1, -1), "y = x - 3");
-        assert_eq!(line_label(2, 0, Form::Normal, 1, 1), "y = 2x");
-    }
-
-    impl Game {
-        fn find_move(g: &Game, pred: impl Fn(Line) -> bool) -> Move {
-            g.legal_moves()
-                .into_iter()
-                .find(|m| pred(m.seg.line))
-                .expect("move not found")
-                .mv
-        }
+    fn label_edge_cases() {
+        assert_eq!(eq(Form::Reciprocal, 1, 2, 1, 1).label(), "y = x + 2");
+        assert_eq!(eq(Form::Reciprocal, 2, 0, -1, 1).label(), "y = -(1/2)x");
+        assert_eq!(eq(Form::Normal, 1, 3, 1, -1).label(), "y = x - 3");
+        assert_eq!(eq(Form::Normal, 2, 0, 1, 1).label(), "y = 2x");
     }
 }
