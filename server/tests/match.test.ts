@@ -20,7 +20,7 @@ import {
 
 type Match = Awaited<ReturnType<typeof startMatch>>;
 
-const settled = (m: Pick<Match, "stub">) => eventually(async () => (await readRecord(m.stub))?.settled);
+const settled = (m: Pick<Match, "stub">) => eventually(async () => (await readRecord(m.stub))?.cleanupAt);
 
 async function playOut(m: Match, evictEvery = 0) {
   for (let turn = 0; ;) {
@@ -213,7 +213,7 @@ describe("match", () => {
     m.seats[0].send({ type: "resign" });
     await untilState(m.seats[1], (s) => s.result !== null);
     await eventually(async () => errors.mock.calls.length > 0);
-    expect((await readRecord(m.stub))?.settled).toBe(false);
+    expect((await readRecord(m.stub))?.cleanupAt).toBeNull();
     expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM settled_matches").first("n")).toBe(0);
     await env.DB.exec("ALTER TABLE ratings_down RENAME TO ratings");
     await runDurableObjectAlarm(m.stub);

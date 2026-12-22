@@ -1,12 +1,11 @@
-import type { PlayerView } from "./state.js";
+import type { PlayerView, Seat, Winner } from "./state.js";
 
-export type Seat = 0 | 1;
+export const SOCKET_PROTOCOL = "tg";
+export const CLOSE_REPLACED = 4001;
+export const DIVISIONS = ["plain", "assisted"] as const;
 
+export type Division = (typeof DIVISIONS)[number];
 export type EndReason = "score" | "resign" | "timeout" | "disconnect" | "void";
-
-export type Division = "plain" | "assisted";
-
-export const DIVISIONS: readonly Division[] = ["plain", "assisted"];
 
 export interface RatingView {
   rating: number;
@@ -26,7 +25,7 @@ export interface Registration {
 }
 
 export interface MatchResult {
-  winner: Seat | -1;
+  winner: Winner;
   reason: EndReason;
   ratings: [RatingView, RatingView];
 }
@@ -42,22 +41,6 @@ export interface MatchStateMessage {
   result: MatchResult | null;
 }
 
-export interface ErrorMessage {
-  type: "error";
-  code: string;
-}
-
-export interface MatchedMessage {
-  type: "matched";
-  matchId: string;
-}
-
 export type ClientMessage = { type: "play"; turn: number; id: number } | { type: "resign" };
-
-export type MatchServerMessage = MatchStateMessage | ErrorMessage;
-
-export type QueueServerMessage = MatchedMessage;
-
-export const SOCKET_PROTOCOL = "tg";
-
-export const CLOSE_REPLACED = 4001;
+export type MatchServerMessage = MatchStateMessage | { type: "error"; code: string };
+export type QueueServerMessage = { type: "matched"; matchId: string };

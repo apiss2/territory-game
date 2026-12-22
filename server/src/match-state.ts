@@ -1,4 +1,5 @@
-import type { Division, EndReason, Seat } from "../../web/src/protocol.js";
+import type { Division, EndReason } from "../../web/src/protocol.js";
+import type { Seat, Winner } from "../../web/src/state.js";
 import { rateMatch, type Rating } from "./glicko2.js";
 
 export interface MatchPlayer {
@@ -12,7 +13,7 @@ export interface Limits {
 }
 
 export interface Outcome {
-  winner: Seat | -1;
+  winner: Winner;
   reason: EndReason;
 }
 
@@ -28,82 +29,82 @@ export interface MatchRecord {
   turnDeadline: number;
   absentUntil: [number | null, number | null];
   end: MatchEnd | null;
-  settled: boolean;
   cleanupAt: number | null;
 }
 
 const KEEP_AFTER_SETTLED_MS = 10 * 60_000;
 
-export function openMatch(
-  id: string,
-  division: Division,
-  players: [MatchPlayer, MatchPlayer],
-  snapshot: string,
-  now: number,
-  limits: Limits,
-): MatchRecord {
-  const joinBy = now + limits.graceMs;
-  return {
-    id,
-    division,
-    players,
-    snapshot,
-    turnDeadline: now + limits.turnMs,
-    absentUntil: [joinBy, joinBy],
-    end: null,
-    settled: false,
-    cleanupAt: null,
-  };
-}
+export class Match {
+  constructor(
+    readonly record: MatchRecord,
+    private readonly limits: Limits,
+  ) {}
 
-function withAbsence(record: MatchRecord, seat: Seat, until: number | null): MatchRecord {
-  const absentUntil: MatchRecord["absentUntil"] = [...record.absentUntil];
-  absentUntil[seat] = until;
-  return { ...record, absentUntil };
-}
+  static open(game: Pick<MatchRecord, "id" | "division" | "players" | "snapshot">, now: number, limits: Limits): Match {
+    const joinBy = now + limits.graceMs;
+    const turnDeadline = now + limits.turnMs;
+    return new Match({ ...game, turnDeadline, absentUntil: [joinBy, joinBy], end: null, cleanupAt: null }, limits);
+  }
 
-export function markPresent(record: MatchRecord, seat: Seat): MatchRecord {
-  return withAbsence(record, seat, null);
-}
+  private with(patch: Partial<MatchRecord>): Match {
+    return new Match({ ...this.record, ...patch }, this.limits);
+  }
 
-export function markAbsent(record: MatchRecord, seat: Seat, now: number, limits: Limits): MatchRecord {
-  return withAbsence(record, seat, now + limits.graceMs);
-}
+  private withAbsence(seat: Seat, until: number | null): Match {
+    const [a, b] = this.record.absentUntil;
+    return this.with({ absentUntil: seat === 0 ? [until, b] : [a, until] });
+  }
 
-export function advance(record: MatchRecord, snapshot: string, now: number, limits: Limits): MatchRecord {
-  return { ...record, snapshot, turnDeadline: now + limits.turnMs };
-}
+  markPresent(seat: Seat): Match {
+    return this.withAbsence(seat, null);
+  }
 
-export function finish(record: MatchRecord, outcome: Outcome): MatchRecord {
-  const before: [Rating, Rating] = [record.players[0].rating, record.players[1].rating];
-  const ratings = outcome.reason === "void" ? before : rateMatch(before, outcome.winner);
-  return { ...record, end: { ...outcome, ratings } };
-}
+  markAbsent(seat: Seat, now: number): Match {
+    return this.withAbsence(seat, now + this.limits.graceMs);
+  }
 
-export function markSettled(record: MatchRecord, now: number): MatchRecord {
-  return { ...record, settled: true, cleanupAt: now + KEEP_AFTER_SETTLED_MS };
+  advance(snapshot: string, now: number): Match {
+    return this.with({ snapshot, turnDeadline: now + this.limits.turnMs });
+  }
+
+  finish(outcome: Outcome): Match {
+    const [a, b] = this.record.players;
+    const before: [Rating, Rating] = [a.rating, b.rating];
+    const ratings = outcome.reason === "void" ? before : rateMatch(before, outcome.winner);
+    return this.with({ end: { ...outcome, ratings } });
+  }
+
+  settle(now: number): Match {
+    return this.with({ cleanupAt: now + KEEP_AFTER_SETTLED_MS });
+  }
+
+  get settled(): boolean {
+    return this.record.cleanupAt !== null;
+  }
+
+  get nextDeadline(): number {
+    const { turnDeadline, absentUntil } = this.record;
+    return Math.min(turnDeadline, ...absentUntil.map((t) => t ?? Infinity));
+  }
+
+  nextWakeUp(now: number): number {
+    return this.record.cleanupAt ?? (this.record.end ? now : this.nextDeadline);
+  }
+
+  expiredOutcome(current: Seat, now: number): Outcome | null {
+    if (this.nextDeadline > now) return null;
+    const [a, b] = this.record.absentUntil.map((t) => t ?? Infinity);
+    if (this.record.turnDeadline < Math.min(a, b)) return { winner: opponentOf(current), reason: "timeout" };
+    if (a === b) return { winner: -1, reason: "void" };
+    return { winner: a < b ? 1 : 0, reason: "disconnect" };
+  }
+
+  seatOf(playerId: string | null): Seat | null {
+    const [a, b] = this.record.players;
+    return playerId === a.id ? 0 : playerId === b.id ? 1 : null;
+  }
 }
 
 export function opponentOf(seat: Seat): Seat {
   return seat === 0 ? 1 : 0;
-}
-
-export function expiredOutcome(record: MatchRecord, current: Seat, now: number): Outcome | null {
-  const [a, b] = record.absentUntil.map((t) => t ?? Infinity);
-  const absent = Math.min(a, b);
-  if (Math.min(absent, record.turnDeadline) > now) return null;
-  if (record.turnDeadline < absent) return { winner: opponentOf(current), reason: "timeout" };
-  if (a === b) return { winner: -1, reason: "void" };
-  return { winner: a < b ? 1 : 0, reason: "disconnect" };
-}
-
-export function nextWakeUp(record: MatchRecord, now: number): number {
-  if (record.cleanupAt !== null) return record.cleanupAt;
-  if (record.end) return now;
-  return Math.min(record.turnDeadline, ...record.absentUntil.map((t) => t ?? Infinity));
-}
-
-export function seatOf(record: MatchRecord, playerId: string): Seat | null {
-  const index = record.players.findIndex((p) => p.id === playerId);
-  return index === -1 ? null : (index as Seat);
 }

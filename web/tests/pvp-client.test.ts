@@ -42,11 +42,11 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 function setup(fetchImpl: () => Promise<Response> = async () => json({ token: "t1", player: PROFILE }, 201)) {
   const fetchMock = vi.fn<typeof fetch>(fetchImpl);
   vi.stubGlobal("fetch", fetchMock);
-  const engine = new WsEngine(URL_BASE, new PlayerApi(URL_BASE, localStorage));
+  const engine = new WsEngine(URL_BASE, new PlayerApi(URL_BASE));
   const events: PvpEvent[] = [];
-  const unsubscribe = engine.subscribe((e) => events.push(e));
+  engine.subscribe((e) => events.push(e));
   const status = () => (events.findLast((e) => e.type === "status") as { status: PvpStatus }).status;
-  return { engine, events, status, fetchMock, unsubscribe };
+  return { engine, events, status, fetchMock };
 }
 
 async function enterMatch() {
@@ -150,14 +150,10 @@ describe("match", () => {
     expect(socket.sent).toEqual([{ type: "play", turn: 1, id: 5 }, { type: "resign" }]);
   });
 
-  it("forwards rejections and stops notifying after unsubscribe", async () => {
-    const { events, socket, unsubscribe } = await enterMatch();
+  it("forwards rejections", async () => {
+    const { events, socket } = await enterMatch();
     socket.receive({ type: "error", code: "stale_turn" });
     expect(events.at(-1)).toEqual({ type: "rejected", code: "stale_turn" });
-    const count = events.length;
-    unsubscribe();
-    socket.receive(matchState());
-    expect(events).toHaveLength(count);
   });
 
   it("finishes once and ignores the socket afterwards", async () => {

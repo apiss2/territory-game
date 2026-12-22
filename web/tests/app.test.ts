@@ -1,33 +1,8 @@
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { boot, mountApp } from "../src/app.js";
-import { WasmEngine, type Engine } from "../src/engine.js";
+import type { Engine } from "../src/engine.js";
 import type { State } from "../src/state.js";
-import { idlePvp } from "./fixtures.js";
-import { attachWorker, type WorkerPort, type WorkerRequest, type WorkerResponse } from "../src/worker-handler.js";
-
-const wasmPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../pkg/tg_wasm.wasm");
-const wasmBytes = fs.readFileSync(wasmPath);
-
-async function loadRealWasm(): Promise<WasmEngine> {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => new Response(wasmBytes, { status: 200 })),
-  );
-  return WasmEngine.load();
-}
-
-function makeRoot(): HTMLElement {
-  document.body.innerHTML = '<div id="app"></div>';
-  return document.getElementById("app")!;
-}
-
-function selectForm(root: HTMLElement, form: 0 | 1 | 2) {
-  if (form === 2) (root.querySelector("#axis-toggle") as HTMLButtonElement).click();
-  else if (form === 1) (root.querySelector("#recip-toggle") as HTMLButtonElement).click();
-}
+import { FakeWorker, idlePvp, loadRealWasm, makeRoot, selectMove } from "./fixtures.js";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -38,25 +13,7 @@ describe("app", () => {
   it("plays a full game using real WASM without CPU hand display", async () => {
     const wasm = await loadRealWasm();
     const root = makeRoot();
-    let lastState: State | null = null;
-    const engine: Engine = {
-      async newGame(seed, first) {
-        lastState = await wasm.newGame(seed, first);
-        return lastState;
-      },
-      state: () => wasm.state(),
-      async play(id) {
-        lastState = await wasm.play(id);
-        return lastState;
-      },
-      async cpu(level) {
-        lastState = await wasm.cpu(level);
-        return lastState;
-      },
-    };
-
-    const handle = mountApp(root, engine, idlePvp(), { cpuDelayMs: 0, random: () => 0, seed: () => 42n });
-    await handle.ready;
+    await mountApp(root, wasm, idlePvp(), { cpuDelayMs: 0, random: () => 0, seed: () => 42n });
 
     expect(root.querySelector("#board-svg")).not.toBeNull();
     expect(root.querySelector("#opp-hand")).toBeNull();
@@ -91,23 +48,7 @@ describe("app", () => {
         continue;
       }
       const m = st.legal.reduce((a, b) => (b.gain > a.gain ? b : a));
-      const c0 = root.querySelector(`#hand .card[data-idx="${m.i}"]`) as HTMLButtonElement;
-      const c1 = root.querySelector(`#hand .card[data-idx="${m.j}"]`) as HTMLButtonElement;
-      c0.click();
-      c1.click();
-      selectForm(root, m.form);
-
-      for (const [key, sign, card] of [
-        ["sa", m.sa, st.hands[0][m.i]],
-        ["sb", m.sb, st.hands[0][m.j]],
-      ] as const) {
-        if (card.value === 0) continue;
-        const btn = root.querySelector(`#${key}-toggle`) as HTMLButtonElement;
-        if (Number(btn.getAttribute("data-sign")) !== sign) {
-          btn.click();
-        }
-      }
-
+      selectMove(root, m, st.hands[0]);
       const playBtn = root.querySelector("#play-btn") as HTMLButtonElement;
       expect(playBtn.disabled).toBe(false);
       playBtn.click();
@@ -130,7 +71,7 @@ describe("app", () => {
     const newResolvers: Array<(st: State) => void> = [];
     let resolvePlay: ((st: State) => void) | null = null;
 
-    const st0 = await wasm.newGame(1, 0);
+    const st0 = await wasm.newGame(1n, 0);
     const stCpu = { ...st0, current: 1 as const };
 
     const engine: Engine = {
@@ -140,7 +81,6 @@ describe("app", () => {
             newResolvers.push(r);
           }),
       ),
-      state: async () => st0,
       play: vi.fn(
         () =>
           new Promise<State>((r) => {
@@ -156,9 +96,9 @@ describe("app", () => {
     };
 
     const root = makeRoot();
-    const handle = mountApp(root, engine, idlePvp(), { cpuDelayMs: 20, random: () => 0, seed: () => 1n });
+    const ready = mountApp(root, engine, idlePvp(), { cpuDelayMs: 20, random: () => 0, seed: () => 1n });
     newResolvers.shift()!(st0);
-    await handle.ready;
+    await ready;
 
     const cards = root.querySelectorAll("#hand .card");
     (cards[0] as HTMLButtonElement).click();
@@ -240,11 +180,10 @@ describe("app", () => {
 
   it("reports errors in newGame, play, cpu, and boot", async () => {
     const wasm = await loadRealWasm();
-    const st0 = await wasm.newGame(2, 0);
+    const st0 = await wasm.newGame(2n, 0);
 
     const errPlayEngine: Engine = {
       newGame: async () => st0,
-      state: async () => st0,
       play: async () => {
         throw "play string error";
       },
@@ -253,15 +192,9 @@ describe("app", () => {
       },
     };
     const r1 = makeRoot();
-    await mountApp(r1, errPlayEngine, idlePvp(), { cpuDelayMs: 0 }).ready;
+    await mountApp(r1, errPlayEngine, idlePvp(), { cpuDelayMs: 0 });
     const mv = st0.legal[0];
-    (r1.querySelector(`#hand .card[data-idx="${mv.i}"]`) as HTMLButtonElement).click();
-    (r1.querySelector(`#hand .card[data-idx="${mv.j}"]`) as HTMLButtonElement).click();
-    selectForm(r1, mv.form);
-    const sa = r1.querySelector("#sa-toggle") as HTMLButtonElement;
-    if (!sa.disabled && Number(sa.getAttribute("data-sign")) !== mv.sa) sa.click();
-    const sb = r1.querySelector("#sb-toggle") as HTMLButtonElement;
-    if (!sb.disabled && Number(sb.getAttribute("data-sign")) !== mv.sb) sb.click();
+    selectMove(r1, mv, st0.hands[0]);
     (r1.querySelector("#play-btn") as HTMLButtonElement).click();
     await vi.waitFor(() => {
       const res = r1.querySelector("#result") as HTMLElement;
@@ -273,14 +206,13 @@ describe("app", () => {
 
     const errCpuEngine: Engine = {
       newGame: async () => ({ ...st0, current: 1 }),
-      state: async () => st0,
       play: async () => st0,
       cpu: async () => {
         throw new Error("cpu failed");
       },
     };
     const r2 = makeRoot();
-    await mountApp(r2, errCpuEngine, idlePvp(), { cpuDelayMs: 0 }).ready;
+    await mountApp(r2, errCpuEngine, idlePvp(), { cpuDelayMs: 0 });
     expect(r2.querySelector("#result")?.textContent).toBe("エラー: cpu failed");
     expect((r2.querySelector("#result") as HTMLElement).className).toBe("result error");
     expect(r2.querySelector("#turn-text")?.textContent).toBe("CPU の手番");
@@ -289,51 +221,28 @@ describe("app", () => {
       newGame: async () => {
         throw new Error("new failed");
       },
-      state: async () => st0,
       play: async () => st0,
       cpu: async () => st0,
     };
     const r3 = makeRoot();
-    await mountApp(r3, errNewEngine, idlePvp(), { cpuDelayMs: 0 }).ready;
+    await mountApp(r3, errNewEngine, idlePvp(), { cpuDelayMs: 0 });
     expect(r3.querySelector("#result")?.textContent).toBe("エラー: new failed");
 
     const r4 = makeRoot();
-    await boot(r4, async () => {
+    await boot(r4, () => {
       throw new Error("boot err");
     });
     expect(r4.querySelector("#result")?.textContent).toBe("エラー: boot err");
     expect((r4.querySelector("#result") as HTMLElement).className).toBe("result error");
 
     const r5 = makeRoot();
-    await boot(r5, async () => {
+    await boot(r5, () => {
       throw "boot str";
     });
     expect(r5.querySelector("#result")?.textContent).toBe("エラー: boot str");
   });
 
   it("boots main entry point with real WASM via Worker", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response(wasmBytes, { status: 200 })),
-    );
-    class FakeWorker {
-      private readonly hostListeners: Array<(ev: MessageEvent<WorkerRequest>) => void> = [];
-      private readonly clientListeners: Array<(ev: MessageEvent<WorkerResponse>) => void> = [];
-      constructor() {
-        const host: WorkerPort = {
-          addEventListener: (_t, l) => this.hostListeners.push(l),
-          postMessage: (m) =>
-            queueMicrotask(() => this.clientListeners.forEach((l) => l({ data: m } as MessageEvent<WorkerResponse>))),
-        };
-        attachWorker(host, () => WasmEngine.load());
-      }
-      addEventListener(type: string, l: EventListener) {
-        if (type === "message") this.clientListeners.push(l as (ev: MessageEvent<WorkerResponse>) => void);
-      }
-      postMessage(msg: WorkerRequest) {
-        queueMicrotask(() => this.hostListeners.forEach((l) => l({ data: msg } as MessageEvent<WorkerRequest>)));
-      }
-    }
     vi.stubGlobal("Worker", FakeWorker);
     makeRoot();
     document.head.innerHTML = '<meta name="tg-server" content="http://server.test">';
@@ -346,7 +255,7 @@ describe("app", () => {
 
   it("renders board SVG, status, hands, equation builder, and history details accurately", async () => {
     const wasm = await loadRealWasm();
-    const base = await wasm.newGame(42, 0);
+    const base = await wasm.newGame(42n, 0);
     const richState: State = {
       ...base,
       turn: 3,
@@ -381,13 +290,12 @@ describe("app", () => {
     const newSpy = vi.fn(async () => richState);
     const engine: Engine = {
       newGame: newSpy,
-      state: async () => richState,
       play: async () => ({ ...richState, current: 1 as const }),
       cpu: cpuSpy,
     };
 
     const root = makeRoot();
-    await mountApp(root, engine, idlePvp(), { cpuDelayMs: 0 }).ready;
+    await mountApp(root, engine, idlePvp(), { cpuDelayMs: 0 });
     expect(typeof newSpy.mock.calls[0][0]).toBe("bigint");
 
     expect(root.querySelector("h1")?.textContent).toBe("1次関数陣取りゲーム");
@@ -484,17 +392,8 @@ describe("app", () => {
     ]);
 
     const mv = richState.legal[0];
-    const c0 = root.querySelector(`#hand .card[data-idx="${mv.i}"]`) as HTMLButtonElement;
-    const c1 = root.querySelector(`#hand .card[data-idx="${mv.j}"]`) as HTMLButtonElement;
-    c0.click();
-    c1.click();
+    selectMove(root, mv, richState.hands[0]);
     expect(root.querySelector(".eq-slot.filled")?.textContent).toBe(String(richState.hands[0][mv.j].value));
-    selectForm(root, mv.form);
-
-    const saBtn = root.querySelector("#sa-toggle") as HTMLButtonElement;
-    if (!saBtn.disabled && Number(saBtn.getAttribute("data-sign")) !== mv.sa) saBtn.click();
-    const sbBtn = root.querySelector("#sb-toggle") as HTMLButtonElement;
-    if (!sbBtn.disabled && Number(sbBtn.getAttribute("data-sign")) !== mv.sb) sbBtn.click();
 
     expect(root.querySelector("#board-svg line.preview")).toBeNull();
     expect(root.querySelector("#preview-info")?.textContent).toBe("");
@@ -511,13 +410,7 @@ describe("app", () => {
 
     (root.querySelector("#new-game") as HTMLButtonElement).click();
     await vi.waitFor(() => expect(root.querySelector("#hand .card.selected")).toBeNull());
-    (root.querySelector(`#hand .card[data-idx="${mv.i}"]`) as HTMLButtonElement).click();
-    (root.querySelector(`#hand .card[data-idx="${mv.j}"]`) as HTMLButtonElement).click();
-    selectForm(root, mv.form);
-    const sa2 = root.querySelector("#sa-toggle") as HTMLButtonElement;
-    if (!sa2.disabled && Number(sa2.getAttribute("data-sign")) !== mv.sa) sa2.click();
-    const sb2 = root.querySelector("#sb-toggle") as HTMLButtonElement;
-    if (!sb2.disabled && Number(sb2.getAttribute("data-sign")) !== mv.sb) sb2.click();
+    selectMove(root, mv, richState.hands[0]);
 
     const preview = root.querySelector("#board-svg line.preview")!;
     expect(preview).not.toBeNull();

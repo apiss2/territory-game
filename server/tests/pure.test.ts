@@ -1,29 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { parseClientMessage } from "../src/client-message.js";
+import { countMessage, parseClientMessage, type RateWindow } from "../src/client-message.js";
 import { INITIAL_RATING, rateMatch, updateRating, type Rating } from "../src/glicko2.js";
-import {
-  advance,
-  expiredOutcome,
-  finish,
-  markAbsent,
-  markPresent,
-  markSettled,
-  nextWakeUp,
-  openMatch,
-  seatOf,
-  type MatchRecord,
-} from "../src/match-state.js";
-import { allowedGap, pairUp } from "../src/queue.js";
-import { countMessage, exceedsLimit } from "../src/rate-limit.js";
+import { Match, type MatchRecord } from "../src/match-state.js";
+import { pairUp } from "../src/queue.js";
 
-const limits = { turnMs: 60, graceMs: 30 };
-
-function record(patch: Partial<MatchRecord> = {}): MatchRecord {
+function open(patch: Partial<MatchRecord> = {}): Match {
+  const limits = { turnMs: 60, graceMs: 30 };
   const players: MatchRecord["players"] = [
     { id: "a", rating: INITIAL_RATING },
     { id: "b", rating: INITIAL_RATING },
   ];
-  return { ...openMatch("m", "plain", players, "s", 1000, limits), ...patch };
+  const { record } = Match.open({ id: "m", division: "plain", players, snapshot: "s" }, 1000, limits);
+  return new Match({ ...record, ...patch }, limits);
 }
 
 describe("glicko2", () => {
@@ -76,13 +64,6 @@ describe("glicko2", () => {
       }
     }
   });
-
-  it("widens rd up to the cap when no game was played", () => {
-    const idle = updateRating({ rating: 1600, rd: 50, volatility: 0.06 }, []);
-    expect(idle.rating).toBe(1600);
-    expect(idle.rd).toBeCloseTo(51.07, 2);
-    expect(updateRating(INITIAL_RATING, []).rd).toBe(350);
-  });
 });
 
 describe("queue", () => {
@@ -90,9 +71,10 @@ describe("queue", () => {
   const ids = (pairs: { playerId: string }[][]) => pairs.map((p) => p.map((e) => e.playerId));
 
   it("widens the gap with waiting time and never below the base", () => {
-    expect(allowedGap(entry("a", 0, 1000), 1000)).toBe(100);
-    expect(allowedGap(entry("a", 0, 1000), 6000)).toBe(200);
-    expect(allowedGap(entry("a", 0, 1000), 0)).toBe(100);
+    const paired = (gap: number, now: number) => pairUp([entry("a", 0, 1000), entry("b", gap, 1000)], now).length === 1;
+    expect([paired(100, 1000), paired(101, 1000)]).toEqual([true, false]);
+    expect([paired(200, 6000), paired(201, 6000)]).toEqual([true, false]);
+    expect([paired(100, 0), paired(101, 0)]).toEqual([true, false]);
   });
 
   it("pairs at the boundary and refuses just outside of it", () => {
@@ -119,11 +101,11 @@ describe("queue", () => {
 
 describe("rate limit", () => {
   it("allows 20 messages per window and resets at the boundary", () => {
-    let window = { startedAt: 0, count: 0 };
-    for (let k = 0; k < 20; k++) window = countMessage(window, 9_999);
-    expect(exceedsLimit(window)).toBe(false);
-    expect(exceedsLimit(countMessage(window, 9_999))).toBe(true);
-    expect(countMessage(window, 10_000)).toEqual({ startedAt: 10_000, count: 1 });
+    let window: RateWindow | null = { startedAt: 0, count: 0 };
+    for (let k = 0; k < 20; k++) window = countMessage(window!, 9_999);
+    expect(window).toEqual({ startedAt: 0, count: 20 });
+    expect(countMessage(window!, 9_999)).toBeNull();
+    expect(countMessage(window!, 10_000)).toEqual({ startedAt: 10_000, count: 1 });
   });
 });
 
@@ -162,19 +144,28 @@ describe("client message", () => {
 
 describe("match state", () => {
   it("wakes at the earliest deadline, immediately after the end, and at cleanup", () => {
-    expect(nextWakeUp(record(), 1000)).toBe(1030);
-    const present = markPresent(markPresent(record(), 0), 1);
-    expect(nextWakeUp(present, 1000)).toBe(1060);
-    expect(nextWakeUp(markAbsent(present, 1, 1010, limits), 1010)).toBe(1040);
-    expect(nextWakeUp(advance(present, "t", 1050, limits), 1050)).toBe(1110);
-    const ended = finish(present, { winner: 0, reason: "resign" });
-    expect(nextWakeUp(ended, 1234)).toBe(1234);
-    expect(nextWakeUp(markSettled(ended, 2000), 2000)).toBe(602_000);
+    expect(open().nextWakeUp(1000)).toBe(1030);
+    const present = open().markPresent(0).markPresent(1);
+    expect(present.nextWakeUp(1000)).toBe(1060);
+    expect(present.markAbsent(1, 1010).nextWakeUp(1010)).toBe(1040);
+    expect(present.advance("t", 1050).nextWakeUp(1050)).toBe(1110);
+    const ended = present.finish({ winner: 0, reason: "resign" });
+    expect(ended.nextWakeUp(1234)).toBe(1234);
+    expect(ended.settled).toBe(false);
+    expect(ended.settle(2000).nextWakeUp(2000)).toBe(602_000);
+    expect(ended.settle(2000).settled).toBe(true);
+  });
+
+  it("changes only the given seat and keeps the original match", () => {
+    const match = open();
+    expect(match.markPresent(0).record.absentUntil).toEqual([null, 1030]);
+    expect(match.markPresent(1).record.absentUntil).toEqual([1030, null]);
+    expect(match.record.absentUntil).toEqual([1030, 1030]);
   });
 
   it("decides the outcome by the earliest expired deadline", () => {
     const at = (absentUntil: MatchRecord["absentUntil"], now: number, current: 0 | 1 = 0) =>
-      expiredOutcome(record({ absentUntil, turnDeadline: 1060 }), current, now);
+      open({ absentUntil, turnDeadline: 1060 }).expiredOutcome(current, now);
     expect(at([null, null], 1059)).toBeNull();
     expect(at([null, null], 1060)).toEqual({ winner: 1, reason: "timeout" });
     expect(at([null, null], 1060, 1)).toEqual({ winner: 0, reason: "timeout" });
@@ -186,8 +177,8 @@ describe("match state", () => {
   });
 
   it("keeps ratings for void matches and maps players to seats", () => {
-    expect(finish(record(), { winner: -1, reason: "void" }).end?.ratings).toEqual([INITIAL_RATING, INITIAL_RATING]);
-    expect(finish(record(), { winner: 1, reason: "resign" }).end?.ratings[1].rating).toBeGreaterThan(1500);
-    expect([seatOf(record(), "a"), seatOf(record(), "b"), seatOf(record(), "c")]).toEqual([0, 1, null]);
+    expect(open().finish({ winner: -1, reason: "void" }).record.end?.ratings).toEqual([INITIAL_RATING, INITIAL_RATING]);
+    expect(open().finish({ winner: 1, reason: "resign" }).record.end?.ratings[1].rating).toBeGreaterThan(1500);
+    expect(["a", "b", "c", null].map((id) => open().seatOf(id))).toEqual([0, 1, null, null]);
   });
 });

@@ -1,6 +1,7 @@
 import { SOCKET_PROTOCOL, type Division } from "../../web/src/protocol.js";
 import { MATCHMAKER_NAME } from "./matchmaker.js";
 import { findPlayerByToken, registerPlayer, type Player } from "./players.js";
+import { PLAYER_HEADERS } from "./sockets.js";
 
 export { MatchDO } from "./match.js";
 export { MatchmakerDO } from "./matchmaker.js";
@@ -42,7 +43,10 @@ function socketTarget(env: Env, pathname: string): SocketTarget | null {
   if (division) {
     return {
       stub: env.MATCHMAKER.getByName(MATCHMAKER_NAME),
-      headersFor: ({ profile }) => ({ "x-division": division, "x-player-rating": String(profile[division].rating) }),
+      headersFor: ({ profile }) => ({
+        [PLAYER_HEADERS.division]: division,
+        [PLAYER_HEADERS.rating]: String(profile[division].rating),
+      }),
     };
   }
   const matchId = pathname.match(MATCH_PATH)?.[1];
@@ -52,7 +56,7 @@ function socketTarget(env: Env, pathname: string): SocketTarget | null {
 function forwardedRequest(request: Request, player: Player, target: SocketTarget): Request {
   const headers = new Headers(request.headers);
   headers.delete("sec-websocket-protocol");
-  for (const [name, value] of Object.entries({ "x-player-id": player.id, ...target.headersFor(player) })) {
+  for (const [name, value] of Object.entries({ [PLAYER_HEADERS.id]: player.id, ...target.headersFor(player) })) {
     headers.set(name, value);
   }
   return new Request(request, { headers });

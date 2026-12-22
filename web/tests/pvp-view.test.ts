@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EndReason, MatchResult } from "../src/protocol.js";
-import { boardStateOf, clockText, matchOf, perspectiveOf, pvpPanel, rejectionText } from "../src/pvp-view.js";
+import { boardStateOf, clockText, matchOf, perspectiveOf, panelText, rejectionText } from "../src/pvp-view.js";
 import { matchState } from "./fixtures.js";
 
 const result = (winner: 0 | 1 | -1, reason: EndReason, mine = 1520.6): MatchResult => ({
@@ -68,38 +68,33 @@ describe("pvp view", () => {
   });
 
   it("describes each phase", () => {
-    const off = { ratings: "", canCancel: false, canResign: false, alert: false };
-    expect(pvpPanel({ phase: "idle" })).toEqual({ ...off, message: "対戦相手を探して対局を始めます" });
-    const searching = { ...off, message: "対戦相手を探しています…", canCancel: true };
-    expect(pvpPanel({ phase: "searching", division: "plain", standing: null })).toEqual({
+    expect(panelText({ phase: "idle" })).toEqual({ message: "対戦相手を探して対局を始めます" });
+    const searching = { message: "対戦相手を探しています…" };
+    expect(panelText({ phase: "searching", division: "plain", standing: null })).toEqual({
       ...searching,
       ratings: "補助輪なし",
     });
     const standing = { rating: 1499.6, rd: 1, games: 1, wins: 1 };
-    expect(pvpPanel({ phase: "searching", division: "assisted", standing })).toEqual({
+    expect(panelText({ phase: "searching", division: "assisted", standing })).toEqual({
       ...searching,
       ratings: "補助輪ありのレート 1500",
     });
-    expect(pvpPanel({ phase: "failed", message: "x" })).toEqual({ ...off, message: "x", alert: true });
+    expect(panelText({ phase: "failed", message: "x" })).toEqual({ message: "x", alert: true });
 
     const playing = { phase: "playing", online: true, deadline: 0 } as const;
-    const base = { ratings: "補助輪なし　あなた 1500　相手 1600", canCancel: false };
-    expect(pvpPanel({ ...playing, match: matchState() })).toEqual({
+    const base = { ratings: "補助輪なし　あなた 1500　相手 1600" };
+    expect(panelText({ ...playing, match: matchState() })).toEqual({
       ...base,
       message: "対局中",
-      canResign: true,
-      alert: false,
     });
-    expect(pvpPanel({ ...playing, match: matchState({ connected: [false, true] }) })).toEqual({
+    expect(panelText({ ...playing, match: matchState({ connected: [false, true] }) })).toEqual({
       ...base,
       message: "相手の接続を待っています…",
-      canResign: true,
       alert: true,
     });
-    expect(pvpPanel({ ...playing, online: false, match: matchState() })).toEqual({
+    expect(panelText({ ...playing, online: false, match: matchState() })).toEqual({
       ...base,
       message: "再接続しています…",
-      canResign: false,
       alert: true,
     });
   });
@@ -114,18 +109,15 @@ describe("pvp view", () => {
     [result(0, "disconnect"), "接続が切れました"],
     [result(-1, "void"), "無効試合になりました"],
   ])("explains the end %#", (r, message) => {
-    expect(pvpPanel({ phase: "finished", match: matchState({ result: r }) })).toEqual({
+    expect(panelText({ phase: "finished", match: matchState({ result: r }) })).toEqual({
       message,
       ratings: "補助輪なしのレート 1500 → 1521（+21）",
-      canCancel: false,
-      canResign: false,
-      alert: false,
     });
   });
 
   it("signs rating changes", () => {
     const ratings = (mine: number) =>
-      pvpPanel({ phase: "finished", match: matchState({ result: result(0, "score", mine) }) }).ratings;
+      panelText({ phase: "finished", match: matchState({ result: result(0, "score", mine) }) }).ratings;
     expect(ratings(1480)).toBe("補助輪なしのレート 1500 → 1480（-20）");
     expect(ratings(1500.4)).toBe("補助輪なしのレート 1500 → 1500（+0）");
   });

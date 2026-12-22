@@ -1,14 +1,89 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { vi } from "vitest";
+import { WasmEngine, type WorkerClientPort } from "../src/engine.js";
 import type { PvpClient, PvpEvent } from "../src/pvp-client.js";
 import type { Division, MatchStateMessage } from "../src/protocol.js";
-import type { LegalMove } from "../src/state.js";
+import type { Card, LegalMove } from "../src/state.js";
+import { attachWorker, type WorkerPort, type WorkerRequest, type WorkerResponse } from "../src/worker-handler.js";
+
+const wasmPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../pkg/tg_wasm.wasm");
+const wasmBytes = fs.readFileSync(wasmPath);
+
+export function stubWasmFetch() {
+  const fetchMock = vi.fn(async (_url: string) => new Response(wasmBytes, { status: 200 }));
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+export function loadRealWasm(): Promise<WasmEngine> {
+  stubWasmFetch();
+  return WasmEngine.load("pkg/tg_wasm.wasm");
+}
+
+class Channel<M> {
+  private readonly listeners: ((ev: MessageEvent<M>) => void)[] = [];
+  listen(listener: (ev: MessageEvent<M>) => void) {
+    this.listeners.push(listener);
+  }
+  deliver(data: M) {
+    this.listeners.forEach((l) => l({ data } as MessageEvent<M>));
+  }
+}
+
+export class FakeWorker implements WorkerClientPort {
+  private readonly requests = new Channel<WorkerRequest>();
+  readonly responses = new Channel<WorkerResponse>();
+  private readonly errorListeners: ((ev: { message?: string }) => void)[] = [];
+
+  constructor(_url?: URL, _options?: WorkerOptions, loading: Promise<WasmEngine> = loadRealWasm()) {
+    const host: WorkerPort = {
+      addEventListener: (_type, listener) => this.requests.listen(listener),
+      postMessage: (message) => queueMicrotask(() => this.responses.deliver(message)),
+    };
+    attachWorker(host, loading);
+  }
+
+  addEventListener(type: "message" | "error", listener: (ev: never) => void) {
+    if (type === "message") this.responses.listen(listener as (ev: MessageEvent<WorkerResponse>) => void);
+    else this.errorListeners.push(listener as (ev: { message?: string }) => void);
+  }
+
+  postMessage(message: WorkerRequest) {
+    queueMicrotask(() => this.requests.deliver(message));
+  }
+
+  crash(message?: string) {
+    this.errorListeners.forEach((l) => l({ message }));
+  }
+}
+
+export function makeRoot(): HTMLElement {
+  document.body.innerHTML = '<div id="app"></div>';
+  return document.getElementById("app")!;
+}
+
+export function selectMove(root: HTMLElement, move: LegalMove, hand: Card[]) {
+  const button = (selector: string) => root.querySelector<HTMLButtonElement>(selector)!;
+  button(`#hand .card[data-idx="${move.i}"]`).click();
+  button(`#hand .card[data-idx="${move.j}"]`).click();
+  if (move.form === 2) button("#axis-toggle").click();
+  if (move.form === 1) button("#recip-toggle").click();
+  for (const [key, card] of [
+    ["sa", hand[move.i]],
+    ["sb", hand[move.j]],
+  ] as const) {
+    const current = Number(button(`#${key}-toggle`).getAttribute("data-sign"));
+    if (card.value !== 0 && current !== move[key]) button(`#${key}-toggle`).click();
+  }
+}
 
 export function idlePvp() {
   const listeners = new Set<(e: PvpEvent) => void>();
   return {
     subscribe: vi.fn((l: (e: PvpEvent) => void) => {
       listeners.add(l);
-      return () => listeners.delete(l);
     }),
     search: vi.fn(async (_division: Division) => {}),
     leave: vi.fn(),
