@@ -6,5 +6,7 @@ web/pkg/
 web/coverage/
 web/reports/
 web/.stryker-tmp/
+server/coverage/
+.wrangler/
 *.log
 tests/ui/out/

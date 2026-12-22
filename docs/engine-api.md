@@ -91,7 +91,7 @@ quit
 
 ### 視点付き State
 
-`tg_state_for` と `tg_play_as` は、`hands` の代わりに次のフィールドを持つ State を返します。`legal` は自分の手番でないとき空配列です。
+`tg_state_for` と `tg_play_as` は、`hands` の代わりに次のフィールドを持つ State を返します。`legal` の要素に `gain` は含まれず、自分の手番でないときは空配列です。
 
 ```jsonc
 {

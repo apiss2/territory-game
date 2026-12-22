@@ -110,12 +110,17 @@ mod tests {
             loop {
                 let text = original.export_snapshot();
                 let mut restored = Session::import_snapshot(&text).unwrap();
-                assert_eq!(restored.state_json(), original.state_json());
+                for viewer in [0, 1] {
+                    assert_eq!(
+                        restored.state_json_for(viewer),
+                        original.state_json_for(viewer)
+                    );
+                }
                 assert_eq!(restored.export_snapshot(), text);
                 if original.game.is_over() {
                     break;
                 }
-                assert_eq!(restored.cpu_json(0), original.cpu_json(0));
+                assert_eq!(restored.cpu(0), original.cpu(0));
             }
         }
     }

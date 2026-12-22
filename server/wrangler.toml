@@ -1,0 +1,26 @@
+name = "territory-game"
+main = "src/index.ts"
+compatibility_date = "2026-08-01"
+
+[vars]
+ALLOWED_ORIGINS = "http://localhost:8000,http://127.0.0.1:8000"
+TURN_LIMIT_MS = "60000"
+DISCONNECT_GRACE_MS = "30000"
+
+[[durable_objects.bindings]]
+name = "MATCHMAKER"
+class_name = "MatchmakerDO"
+
+[[durable_objects.bindings]]
+name = "MATCH"
+class_name = "MatchDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["MatchmakerDO", "MatchDO"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "territory-game"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"

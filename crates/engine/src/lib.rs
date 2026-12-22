@@ -4,7 +4,7 @@ mod snapshot;
 use json::{arr, esc, Obj};
 use tg_ai::Level;
 use tg_core::game::Action;
-use tg_core::{Card, Game, Pt, Rng, Rules, Seg, Q};
+use tg_core::{Card, Game, LegalMove, Pt, Rng, Rules, Seg, Q};
 
 pub struct Session {
     pub game: Game,
@@ -64,23 +64,34 @@ fn claims_json(g: &Game) -> String {
     }))
 }
 
-fn legal_json(g: &Game, player: u8) -> String {
-    arr(g.legal_moves().iter().enumerate().map(|(id, m)| {
-        let mv = &m.mv;
-        seg_fields(
-            Obj::new()
-                .int("id", id as i64)
-                .int("i", mv.i as i64)
-                .int("j", mv.j as i64)
-                .int("form", mv.form as i64)
-                .int("sa", mv.sa as i64)
-                .int("sb", mv.sb as i64)
-                .str("label", &g.move_label(player, mv)),
-            &m.seg,
-        )
-        .num("gain", g.gain_with(player, &m.seg).to_f64())
-        .end()
-    }))
+fn move_fields(g: &Game, player: u8, id: usize, m: &LegalMove) -> Obj {
+    let mv = &m.mv;
+    seg_fields(
+        Obj::new()
+            .int("id", id as i64)
+            .int("i", mv.i as i64)
+            .int("j", mv.j as i64)
+            .int("form", mv.form as i64)
+            .int("sa", mv.sa as i64)
+            .int("sb", mv.sb as i64)
+            .str("label", &g.move_label(player, mv)),
+        &m.seg,
+    )
+}
+
+fn legal_json(g: &Game, extend: impl Fn(Obj, &LegalMove) -> Obj) -> String {
+    let player = g.current();
+    arr(g
+        .legal_moves()
+        .iter()
+        .enumerate()
+        .map(|(id, m)| extend(move_fields(g, player, id, m), m).end()))
+}
+
+fn scored_legal_json(g: &Game) -> String {
+    legal_json(g, |o, m| {
+        o.num("gain", g.gain_with(g.current(), &m.seg).to_f64())
+    })
 }
 
 fn history_json(g: &Game) -> String {
@@ -157,7 +168,7 @@ impl Session {
         let g = &self.game;
         public_fields(Obj::new(), g)
             .raw("hands", hands_json(g))
-            .raw("legal", legal_json(g, g.current()))
+            .raw("legal", scored_legal_json(g))
             .end()
     }
 
@@ -165,7 +176,7 @@ impl Session {
         let g = &self.game;
         let hand = g.hands.get(viewer as usize).ok_or("bad_player")?;
         let legal = if viewer == g.current() {
-            legal_json(g, viewer)
+            legal_json(g, |o, _| o)
         } else {
             arr([])
         };
@@ -265,7 +276,7 @@ mod tests {
                     seed: 0,
                     ai_rng: Rng::new(0),
                 };
-                assert_ne!(other.state_json(), s.state_json());
+                assert_ne!(hands_json(&other.game), hands_json(&s.game));
                 assert_eq!(other.state_json_for(viewer), s.state_json_for(viewer));
             }
             if s.game.turn >= 12 {
@@ -284,6 +295,7 @@ mod tests {
         assert!(mine.contains("\"oppHandCount\":6"));
         assert!(mine.contains("\"legal\":[{"));
         assert!(!mine.contains("\"hands\""));
+        assert!(!mine.contains("\"gain\""));
         let theirs = s.state_json_for(0).unwrap();
         assert!(theirs.contains(&format!("\"hand\":{}", hand_json(&s.game.hands[0]))));
         assert!(theirs.contains("\"legal\":[]"));
