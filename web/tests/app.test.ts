@@ -120,6 +120,7 @@ describe("app", () => {
     expect(fin.over).toBe(true);
     const resultEl = root.querySelector("#result") as HTMLElement;
     expect(resultEl.hidden).toBe(false);
+    expect(root.querySelector("#new-game")?.className).toBe("primary");
     expect(resultEl.textContent).toMatch(/あなたの勝ち|CPU の勝ち|引き分け/);
   });
 
@@ -207,6 +208,8 @@ describe("app", () => {
     if (!sbBtn.disabled && Number(sbBtn.getAttribute("data-sign")) !== mv.sb) sbBtn.click();
 
     (root.querySelector("#play-btn") as HTMLButtonElement).click();
+    const locked = Array.from(root.querySelectorAll("#hand .card, #controls button")) as HTMLButtonElement[];
+    expect(locked.map((b) => b.disabled)).toEqual(Array(11).fill(true));
     (root.querySelector("#new-game") as HTMLButtonElement).click();
     resolvePlay!(stCpu);
     await new Promise((r) => setTimeout(r, 0));
@@ -416,16 +419,16 @@ describe("app", () => {
     expect(guideChk.checked).toBe(false);
     const newBtn = root.querySelector("#new-game") as HTMLButtonElement;
     expect(newBtn.type).toBe("button");
-    expect(newBtn.className).toBe("primary");
+    expect(newBtn.className).toBe("");
     expect(newBtn.textContent).toBe("新しいゲーム");
     expect(root.querySelector(".eq-builder")?.textContent).toContain("=");
-    expect(root.querySelector("#axis-toggle")?.textContent).toBe("y⇄");
-    expect(root.querySelector("#recip-toggle")?.textContent).toBe("a1/a");
+    expect(root.querySelector("#axis-toggle")?.textContent).toBe("y入替");
+    expect(root.querySelector("#recip-toggle")?.textContent).toBe("a逆数");
     expect(root.querySelector(".eq-slot")?.textContent).toBe("b");
 
     const svg = root.querySelector("#board-svg")!;
     expect(svg.namespaceURI).toBe("http://www.w3.org/2000/svg");
-    expect(svg.getAttribute("viewBox")).toBe("-11.6 -11.2 22.8 22.8");
+    expect(svg.getAttribute("viewBox")).toBe("-11.3 -11 22.3 22.3");
     expect(svg.getAttribute("role")).toBe("img");
     expect(svg.getAttribute("aria-label")).toBe("盤面");
     expect(svg.querySelector("rect.frame")?.getAttribute("width")).toBe("20");
@@ -438,26 +441,28 @@ describe("app", () => {
     expect(svg.querySelectorAll(".grid line.major")).toHaveLength(10);
     expect(svg.querySelectorAll(".grid line.minor")).toHaveLength(32);
     expect(svg.querySelectorAll(":scope > line.axis")).toHaveLength(2);
-    expect(svg.querySelectorAll(":scope > text.tick")).toHaveLength(21);
+    expect(svg.querySelectorAll(":scope > text.tick")).toHaveLength(22);
     expect(Array.from(svg.querySelectorAll(":scope > text.axis-label")).map((e) => e.textContent)).toEqual(["x", "y"]);
 
     const claimPath = svg.querySelector(".claims path")!;
     expect(claimPath.getAttribute("d")).toBe("M0 0 L4 0 L0 -4 Z");
     expect(claimPath.getAttribute("fill-rule")).toBe("evenodd");
-    expect(claimPath.getAttribute("fill")).toBe("#2f6fb5");
-    expect(claimPath.getAttribute("fill-opacity")).toBe("0.3");
+    expect(claimPath.getAttribute("fill")).toBe("url(#hatch-0)");
+    expect(svg.querySelector("#hatch-0 line")?.getAttribute("stroke")).toBe("#1f56a8");
+    expect(svg.querySelector("#hatch-1 line")?.getAttribute("stroke")).toBe("#b4321a");
+    expect(svg.querySelector("#hatch-0")?.getAttribute("patternTransform")).toBe("rotate(45)");
+    expect(svg.querySelector("#hatch-1")?.getAttribute("patternTransform")).toBe("rotate(-45)");
     expect(claimPath.getAttribute("stroke")).toBe("none");
 
     const segLines = svg.querySelectorAll(".segments line");
     expect(segLines).toHaveLength(2);
-    expect(segLines[0].getAttribute("stroke-width")).toBe("0.14");
-    expect(segLines[0].getAttribute("stroke")).toBe("#2f6fb5");
+    expect(segLines[0].getAttribute("stroke-width")).toBe("0.1");
+    expect(segLines[0].getAttribute("stroke")).toBe("#1f56a8");
     expect(segLines[0].querySelector("title")?.textContent).toBe("あなた: y = 0");
-    expect(segLines[1].getAttribute("stroke-width")).toBe("0.28");
-    expect(segLines[1].getAttribute("stroke")).toBe("#c4473f");
+    expect(segLines[1].getAttribute("stroke-width")).toBe("0.18");
+    expect(segLines[1].getAttribute("stroke")).toBe("#b4321a");
     expect(segLines[1].getAttribute("y1")).toBe("10");
     expect(segLines[1].getAttribute("y2")).toBe("-10");
-    expect(segLines[1].getAttribute("stroke-linecap")).toBe("round");
     expect(segLines[1].querySelector("title")?.textContent).toBe("CPU: x = 0");
 
     expect(root.querySelector("#score0")?.textContent).toBe("8");
@@ -470,9 +475,13 @@ describe("app", () => {
     const histItems = root.querySelectorAll("#history li");
     expect(histItems).toHaveLength(2);
     expect(histItems[0].className).toBe("p1");
-    expect(histItems[0].textContent).toBe("CPU: パス");
+    expect(histItems[0].textContent).toBe("CPUパス");
     expect(histItems[1].className).toBe("p0");
-    expect(histItems[1].textContent).toBe("あなた: y = 0（♠Q, ♥K）");
+    expect(histItems[1].textContent).toBe("あなたy = 0♠Q ♥K");
+    expect(Array.from(root.querySelectorAll(".territory span")).map((e) => e.getAttribute("style"))).toEqual([
+      "width: 2.00%",
+      "width: 0.63%",
+    ]);
 
     const mv = richState.legal[0];
     const c0 = root.querySelector(`#hand .card[data-idx="${mv.i}"]`) as HTMLButtonElement;
@@ -512,7 +521,7 @@ describe("app", () => {
 
     const preview = root.querySelector("#board-svg line.preview")!;
     expect(preview).not.toBeNull();
-    expect(preview.getAttribute("stroke")).toBe("#2f6fb5");
+    expect(preview.getAttribute("stroke")).toBe("#1f56a8");
     expect(preview.getAttribute("x1")).toBe(String(mv.x1));
     expect(preview.getAttribute("y1")).toBe(String(-mv.y1));
 

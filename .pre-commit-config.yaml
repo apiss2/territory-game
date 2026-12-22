@@ -18,3 +18,8 @@ repos:
         entry: node scripts/check-no-comments.mjs
         language: system
         files: \.(rs|ts|tsx|js|mjs|cjs|css|html|sh)$
+      - id: ui-style
+        name: ui-style
+        entry: node scripts/check-ui-style.mjs
+        language: system
+        files: ^web/(style\.css|index\.html|src/.*\.ts)$

@@ -10,13 +10,14 @@ import {
   findMove,
   fmt,
   freshSelection,
-  historyLine,
+  historyRow,
   nameOf,
   previewInfo,
   resolveFirst,
   relativeSeat,
   resultSummary,
   scoresOf,
+  sharesOf,
   toPath,
   toggleAxis,
   toggleCardSelection,
@@ -59,7 +60,7 @@ function baseState(overrides: Partial<State> = {}): State {
 describe("view-model", () => {
   it("exposes constants and freshSelection", () => {
     expect(LEVEL_NAMES).toEqual(["弱い", "普通", "強い"]);
-    expect(COLORS).toEqual(["#2f6fb5", "#c4473f"]);
+    expect(COLORS).toEqual(["#1f56a8", "#b4321a"]);
     expect(freshSelection()).toEqual({ cards: [], form: 0, sa: 1, sb: 1 });
   });
 
@@ -158,14 +159,15 @@ describe("view-model", () => {
       cls: "result draw",
     });
 
-    expect(historyLine({ type: "pass", player: HUMAN }, CPU_MATCH)).toBe("あなた: パス");
-    expect(historyLine({ type: "pass", player: CPU }, CPU_MATCH)).toBe("CPU: パス");
+    const pass = { label: null, cards: "", gain: "" };
+    expect(historyRow({ type: "pass", player: HUMAN }, CPU_MATCH)).toEqual({ who: "あなた", ...pass });
+    expect(historyRow({ type: "pass", player: CPU }, CPU_MATCH)).toEqual({ who: "CPU", ...pass });
     expect(
-      historyLine({ type: "play", player: HUMAN, label: "y = x", cards: ["♠A", "♥Q"], gained: 0 }, CPU_MATCH),
-    ).toBe("あなた: y = x（♠A, ♥Q）");
-    expect(historyLine({ type: "play", player: CPU, label: "y = -x", cards: ["♦A", "♣K"], gained: 8 }, CPU_MATCH)).toBe(
-      "CPU: y = -x（♦A, ♣K） +8",
-    );
+      historyRow({ type: "play", player: HUMAN, label: "y = x", cards: ["♠A", "♥Q"], gained: 0 }, CPU_MATCH),
+    ).toEqual({ who: "あなた", label: "y = x", cards: "♠A ♥Q", gain: "" });
+    expect(
+      historyRow({ type: "play", player: CPU, label: "y = -x", cards: ["♦A", "♣K"], gained: 8 }, CPU_MATCH),
+    ).toEqual({ who: "CPU", label: "y = -x", cards: "♦A ♣K", gain: "+8" });
 
     expect(resolveFirst("me", 0.9)).toBe(HUMAN);
     expect(resolveFirst("cpu", 0.1)).toBe(CPU);
@@ -179,13 +181,15 @@ describe("view-model", () => {
     expect([colorOf(0, second), colorOf(1, second)]).toEqual([COLORS[1], COLORS[0]]);
     expect([nameOf(0, second), nameOf(1, second)]).toEqual(["相手", "あなた"]);
     expect(scoresOf(baseState({ scores: [3, 7] }), second)).toEqual([7, 3]);
+    expect(sharesOf(baseState({ scores: [0, 400] }), second)).toEqual(["100.00%", "0.00%"]);
+    expect(sharesOf(baseState({ scores: [100, 1] }), CPU_MATCH)).toEqual(["25.00%", "0.25%"]);
     expect(turnLabel(baseState({ current: 0 }), second, false)).toBe("相手の手番");
     expect(turnLabel(baseState({ current: 0 }), second, true)).toBe("相手が考えています…");
     expect(turnLabel(baseState({ current: 1 }), second, true)).toBe("あなたの手番");
     const fin = (winner: 0 | 1) => resultSummary(baseState({ over: true, winner, scores: [3, 7] }), second);
     expect(fin(1)).toEqual({ text: "あなたの勝ち（7 - 3）", cls: "result win" });
     expect(fin(0)).toEqual({ text: "相手の勝ち（7 - 3）", cls: "result lose" });
-    expect(historyLine({ type: "pass", player: 0 }, second)).toBe("相手: パス");
+    expect(historyRow({ type: "pass", player: 0 }, second).who).toBe("相手");
     const st = baseState();
     const mirrored = baseState({ hands: [[], st.hands[0]] });
     expect(findMove(mirrored, { cards: [0, 1], form: 0, sa: 1, sb: 1 }, 1)?.id).toBe(0);

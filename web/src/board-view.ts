@@ -1,12 +1,34 @@
 import { s } from "./dom.js";
 import type { BoardState, LegalMove } from "./state.js";
-import { colorOf, nameOf, toPath, type Perspective } from "./view-model.js";
+import { colorOf, nameOf, relativeSeat, toPath, type Perspective } from "./view-model.js";
 
 const R = 10;
+const MARGIN = { left: 1.3, top: 1, right: 1, bottom: 1.3 };
+
+function hatch(owner: 0 | 1, view: Perspective): SVGPatternElement {
+  const own = relativeSeat(owner, view) === 0;
+  return s(
+    "pattern",
+    {
+      id: `hatch-${owner}`,
+      width: 0.4,
+      height: 0.4,
+      patternUnits: "userSpaceOnUse",
+      patternTransform: `rotate(${own ? 45 : -45})`,
+    },
+    s("rect", { width: 0.4, height: 0.4, fill: colorOf(owner, view), "fill-opacity": 0.16 }),
+    s("line", { x1: 0, y1: 0, x2: 0, y2: 0.4, stroke: colorOf(owner, view), class: "hatch" }),
+  );
+}
 
 export function boardSvg(st: BoardState, preview: LegalMove | null, view: Perspective): SVGSVGElement {
   const svg = s("svg", {
-    viewBox: `${-R - 1.6} ${-R - 1.2} ${2 * R + 2.8} ${2 * R + 2.8}`,
+    viewBox: [
+      -R - MARGIN.left,
+      -R - MARGIN.top,
+      2 * R + MARGIN.left + MARGIN.right,
+      2 * R + MARGIN.top + MARGIN.bottom,
+    ].join(" "),
     role: "img",
     "aria-label": "盤面",
     id: "board-svg",
@@ -21,13 +43,13 @@ export function boardSvg(st: BoardState, preview: LegalMove | null, view: Perspe
   svg.append(s("line", { x1: -R, y1: 0, x2: R, y2: 0, class: "axis" }));
   svg.append(s("line", { x1: 0, y1: -R, x2: 0, y2: R, class: "axis" }));
   for (let k = -R; k <= R; k += 2) {
-    if (k === 0) continue;
-    svg.append(s("text", { x: k, y: 0.75, class: "tick", "text-anchor": "middle" }, String(k)));
-    svg.append(s("text", { x: -0.25, y: -k + 0.2, class: "tick", "text-anchor": "end" }, String(k)));
+    const label = String(k).replace("-", "−");
+    svg.append(s("text", { x: k, y: R + 0.8, class: "tick", "text-anchor": "middle" }, label));
+    svg.append(s("text", { x: -R - 0.3, y: -k + 0.17, class: "tick", "text-anchor": "end" }, label));
   }
-  svg.append(s("text", { x: R + 0.9, y: 0.25, class: "axis-label" }, "x"));
-  svg.append(s("text", { x: 0.3, y: -R - 0.5, class: "axis-label" }, "y"));
-  svg.append(s("text", { x: -0.3, y: 0.75, class: "tick", "text-anchor": "end" }, "0"));
+  svg.append(s("text", { x: R + 0.3, y: 0.2, class: "axis-label" }, "x"));
+  svg.append(s("text", { x: 0, y: -R - 0.35, class: "axis-label", "text-anchor": "middle" }, "y"));
+  svg.append(s("defs", {}, hatch(0, view), hatch(1, view)));
 
   const claims = s("g", { class: "claims" });
   for (const c of st.claims) {
@@ -35,8 +57,7 @@ export function boardSvg(st: BoardState, preview: LegalMove | null, view: Perspe
       s("path", {
         d: c.rings.map(toPath).join(" "),
         "fill-rule": "evenodd",
-        fill: colorOf(c.owner, view),
-        "fill-opacity": 0.3,
+        fill: `url(#hatch-${c.owner})`,
         stroke: "none",
       }),
     );
@@ -52,8 +73,7 @@ export function boardSvg(st: BoardState, preview: LegalMove | null, view: Perspe
       x2: sg.x2,
       y2: -sg.y2,
       stroke: colorOf(sg.owner, view),
-      "stroke-width": last ? 0.28 : 0.14,
-      "stroke-linecap": "round",
+      "stroke-width": last ? 0.18 : 0.1,
     });
     line.append(s("title", {}, `${nameOf(sg.owner, view)}: ${sg.label}`));
     segs.append(line);

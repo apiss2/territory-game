@@ -83,7 +83,7 @@ describe("pvp view", () => {
     expect(pvpPanel({ phase: "failed", message: "x" })).toEqual({ ...off, message: "x", alert: true });
 
     const playing = { phase: "playing", online: true, deadline: 0 } as const;
-    const base = { ratings: "補助輪なし ・ あなた 1500 ・ 相手 1600", canCancel: false };
+    const base = { ratings: "補助輪なし　あなた 1500　相手 1600", canCancel: false };
     expect(pvpPanel({ ...playing, match: matchState() })).toEqual({
       ...base,
       message: "対局中",

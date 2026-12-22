@@ -42,6 +42,8 @@ cd web && npm run format
 cd server && npm run typecheck
 cd server && npm run test:coverage
 node tests/e2e/run.mjs
+node tests/ui/layout.mjs
+node scripts/check-ui-style.mjs web/style.css web/index.html web/src/*.ts
 pre-commit run --all-files
 ```
 

@@ -55,7 +55,7 @@ export class Player {
     };
   }
 
-  async play(move, hand) {
+  async select(move, hand) {
     const { page } = this;
     await page.click(`#hand .card[data-idx="${move.i}"]`);
     await page.click(`#hand .card[data-idx="${move.j}"]`);
@@ -68,7 +68,11 @@ export class Player {
       const current = Number(await page.getAttribute(`#${key}-toggle`, "data-sign"));
       if (card.value !== 0 && current !== move[key]) await page.click(`#${key}-toggle`);
     }
-    await page.click("#play-btn");
+  }
+
+  async play(move, hand) {
+    await this.select(move, hand);
+    await this.page.click("#play-btn");
   }
 
   async profile() {
