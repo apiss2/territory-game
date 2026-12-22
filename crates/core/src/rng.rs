@@ -6,6 +6,14 @@ impl Rng {
         Rng(seed ^ 0x9E37_79B9_7F4A_7C15)
     }
 
+    pub fn from_state(state: u64) -> Rng {
+        Rng(state)
+    }
+
+    pub fn state(&self) -> u64 {
+        self.0
+    }
+
     pub fn next_u64(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = self.0;
@@ -45,6 +53,16 @@ mod tests {
             assert!(r1.below(7) < 7);
             let u = r1.unit();
             assert!((0.0..1.0).contains(&u));
+        }
+    }
+
+    #[test]
+    fn state_round_trip_continues_sequence() {
+        let mut original = Rng::new(7);
+        original.next_u64();
+        let mut restored = Rng::from_state(original.state());
+        for _ in 0..5 {
+            assert_eq!(restored.next_u64(), original.next_u64());
         }
     }
 

@@ -1,4 +1,5 @@
-import type { Engine, State } from "./engine.js";
+import type { Engine } from "./engine.js";
+import type { State } from "./state.js";
 
 export type WorkerPayload =
   | { op: "newGame"; seed: bigint | number; first: 0 | 1 }

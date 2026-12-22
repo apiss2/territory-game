@@ -5,6 +5,10 @@ web/pkg/
 web/coverage/
 web/reports/
 web/.stryker-tmp/
+server/coverage/
+server/package-lock.json
+.wrangler/
 **/node_modules/
 web/package-lock.json
 tests/ui/out/
+tests/e2e/out/

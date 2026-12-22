@@ -12,7 +12,7 @@ repos:
         entry: npx --prefix web prettier --check
         language: system
         types_or: [ts, javascript, css, html, json]
-        exclude: ^(web/package-lock\.json)$
+        exclude: ^(web|server)/package-lock\.json$
       - id: no-comments
         name: no-comments
         entry: node scripts/check-no-comments.mjs

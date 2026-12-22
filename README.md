@@ -13,6 +13,23 @@ python3 -m http.server -d web 8000
 
 `http://localhost:8000` を開くとブラウザで遊べます。
 
+### 対人戦
+
+`./scripts/build-wasm.sh` の実行後、別のターミナルで対人戦サーバを起動します。
+
+```sh
+cd server
+npm install
+npm run dev
+```
+
+1. 設定の「モード」で「対人戦」を選び、「対戦相手を探す」を押します。
+2. レートの近い相手が見つかると対局が始まります。待つほど対象のレート幅が広がります。1台で試すときは、通常のウィンドウとシークレットウィンドウで開きます。
+3. 1手の持ち時間は60秒です。時間切れ、投了、30秒を超える切断は負けになります。
+4. 対局中にページを再読み込みしたときは、もう一度「対戦相手を探す」を押すと、補助輪の設定にかかわらず同じ対局に戻ります。
+
+「補助輪」のありとなしは別の部門です。同じ部門の相手とだけ対局し、レートも部門ごとに分かれます。レートはブラウザごとに保存されます。接続先のサーバは `web/index.html` の `<meta name="tg-server">` で指定します。
+
 ## コマンド
 
 ```sh
@@ -22,7 +39,10 @@ cargo build --release -p tg-cli && node tests/ui/run.mjs
 cd web && npm run test:coverage
 cd web && npm run test:mutation
 cd web && npm run format
+cd server && npm run typecheck
+cd server && npm run test:coverage
+node tests/e2e/run.mjs
 pre-commit run --all-files
 ```
 
-エンジン API の仕様は [docs/engine-api.md](docs/engine-api.md) を参照してください。
+エンジン API の仕様は [docs/engine-api.md](docs/engine-api.md)、対人戦サーバの仕様は [docs/server-api.md](docs/server-api.md) を参照してください。

@@ -132,6 +132,22 @@ button.primary {
   padding: 10px 12px;
   margin-bottom: 12px;
 }
+[hidden] {
+  display: none !important;
+}
+.pvp {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+.pvp .alert {
+  color: #a05a00;
+  font-weight: 600;
+}
+.clock {
+  font-variant-numeric: tabular-nums;
+}
 .status {
   margin-bottom: 12px;
 }
@@ -178,9 +194,6 @@ button.primary {
   font-size: 1.1rem;
   margin-bottom: 12px;
   text-align: center;
-}
-.result[hidden] {
-  display: none;
 }
 .result.win {
   background: #dcebfa;

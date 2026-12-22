@@ -1,0 +1,118 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { Player, findMatch, playTurns } from "./player.mjs";
+import { startServers } from "./servers.mjs";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const { chromium } = createRequire(path.join(here, "../../server/package.json"))("playwright");
+const outDir = path.join(here, "out");
+const GRACE_MS = 6_000;
+const BROWSER_CLOSE_LIMIT_MS = 3_000;
+
+function assertRatings(division, shown, before, after) {
+  assert.ok(
+    shown.startsWith(
+      `補助輪${division === "assisted" ? "あり" : "なし"}のレート ${Math.round(before[division].rating)} → ${Math.round(after[division].rating)}（`,
+    ),
+    shown,
+  );
+}
+
+async function settledProfiles(players, division, games) {
+  for (let k = 0; k < 50; k++) {
+    const profiles = await Promise.all(players.map((p) => p.profile()));
+    if (profiles.every((p) => p[division].games === games)) return profiles;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error("レートが更新されません");
+}
+
+async function fullGame(players) {
+  await findMatch(players, "plain");
+  const before = await Promise.all(players.map((p) => p.profile()));
+  const seats = (await Promise.all(players.map((p) => p.state()))).map((s) => s.seat);
+  assert.deepEqual([...seats].sort(), [0, 1]);
+  await playTurns(players, 8);
+  await players[seats.indexOf(1)].page.screenshot({ path: path.join(outDir, "01-midgame.png") });
+  await playTurns(players, 8);
+  const ends = await Promise.all(players.map((p) => p.waitForResult()));
+  const { winner, turn } = await players[0].state();
+  assert.equal(turn, 16);
+  const after = await settledProfiles(players, "plain", 1);
+  players.forEach((_, k) => {
+    const expected = winner === -1 ? "引き分け" : winner === seats[k] ? "あなたの勝ち" : "相手の勝ち";
+    assert.ok(ends[k].result.startsWith(expected), ends[k].result);
+    assert.equal(after[k].plain.wins, winner === seats[k] ? 1 : 0);
+    assertRatings("plain", ends[k].ratings, before[k], after[k]);
+  });
+  await players[0].page.screenshot({ path: path.join(outDir, "02-result.png") });
+}
+
+async function reloadAndResign(players) {
+  await findMatch(players, "assisted");
+  const ratings = await Promise.all(players.map((p) => p.profile()));
+  await playTurns(players, 3);
+  const before = await players[0].state();
+  await players[0].load();
+  await players[1].page.waitForFunction(
+    () => document.querySelector("#pvp-message").textContent === "相手の接続を待っています…",
+  );
+  await players[0].search("plain");
+  await players[0].waitForMatch();
+  assert.deepEqual(await players[0].state(), before);
+  await players[1].page.waitForFunction(() => document.querySelector("#pvp-message").textContent === "対局中");
+  await playTurns(players, 1);
+  await players[1].page.click("#pvp-resign");
+  const [win, lose] = await Promise.all(players.map((p) => p.waitForResult()));
+  assert.equal(win.message, "相手が投了しました");
+  assert.equal(lose.message, "投了しました");
+  const after = await settledProfiles(players, "assisted", 1);
+  assert.ok(
+    after[0].assisted.rating > ratings[0].assisted.rating && after[1].assisted.rating < ratings[1].assisted.rating,
+  );
+  assert.deepEqual(
+    after.map((p) => p.plain),
+    ratings.map((p) => p.plain),
+  );
+  assertRatings("assisted", win.ratings, ratings[0], after[0]);
+  assertRatings("assisted", lose.ratings, ratings[1], after[1]);
+}
+
+async function disconnect(players) {
+  await findMatch(players, "plain");
+  await playTurns(players, 2);
+  await players[1].context.close();
+  const { result, message } = await players[0].waitForResult();
+  assert.ok(result.startsWith("あなたの勝ち"), result);
+  assert.equal(message, "相手の接続が切れました");
+}
+
+const scenarios = { fullGame, reloadAndResign, disconnect };
+
+fs.mkdirSync(outDir, { recursive: true });
+const servers = await startServers({ DISCONNECT_GRACE_MS: String(GRACE_MS) });
+const browser = await chromium.launch();
+let failed = false;
+try {
+  for (const [name, scenario] of Object.entries(scenarios)) {
+    const startedAt = Date.now();
+    const players = await Promise.all(["A", "B"].map((id) => Player.open(browser, `${name} ${id}`, servers)));
+    await scenario(players);
+    assert.deepEqual(
+      players.flatMap((p) => p.errors),
+      [],
+    );
+    console.log(`OK ${name} (${((Date.now() - startedAt) / 1000).toFixed(1)}s)`);
+  }
+} catch (e) {
+  failed = true;
+  console.error("FAIL", e);
+  console.error(servers.log.join("").slice(-4000));
+} finally {
+  await Promise.race([browser.close(), new Promise((r) => setTimeout(r, BROWSER_CLOSE_LIMIT_MS))]);
+  await servers.stop();
+}
+process.exit(failed ? 1 : 0);
