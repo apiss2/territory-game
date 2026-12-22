@@ -3,7 +3,8 @@ import { h } from "./dom.js";
 import { createEngine, type Engine } from "./engine.js";
 import { createPvpClient, type PvpClient, type PvpEvent, type PvpStatus } from "./pvp-client.js";
 import { boardStateOf, clockText, matchOf, perspectiveOf, pvpPanel, rejectionText } from "./pvp-view.js";
-import type { BoardState, LegalMove } from "./state.js";
+import { fraction, mathLabel, variable } from "./math-view.js";
+import type { BoardState, HistoryEntry, LegalMove } from "./state.js";
 import {
   CPU,
   CPU_MATCH,
@@ -11,12 +12,13 @@ import {
   findMove,
   fmt,
   freshSelection,
-  historyLine,
+  historyRow,
   previewInfo,
   relativeSeat,
   resolveFirst,
   resultSummary,
   scoresOf,
+  sharesOf,
   toggleAxis,
   toggleCardSelection,
   toggleReciprocal,
@@ -122,23 +124,21 @@ export function mountApp(root: HTMLElement, engine: Engine, pvp: PvpClient, opti
     btnSettings.setAttribute("aria-expanded", String(open));
   }
 
+  const elHandPanel = h("section", { id: "hand-panel", class: "panel" }, h("h2", {}, "手札"), elHand);
+  const elHistoryPanel = h(
+    "section",
+    { id: "history-panel", class: "panel history-panel" },
+    h("h2", {}, "履歴"),
+    elHistory,
+  );
+
   root.replaceChildren(
-    h("header", {}, h("h1", {}, "1次関数陣取りゲーム"), btnSettings),
-    elSettings,
+    h("header", {}, h("h1", {}, "1次関数陣取りゲーム"), btnSettings, elSettings),
     h(
       "main",
       { class: "layout" },
       h("div", { class: "left" }, elBoard),
-      h(
-        "div",
-        { class: "right" },
-        elPvp,
-        elStatus,
-        elResult,
-        h("div", { class: "panel" }, h("h2", {}, "手札"), elHand),
-        elControls,
-        h("div", { class: "panel" }, h("h2", {}, "履歴"), elHistory),
-      ),
+      h("div", { class: "right" }, elPvp, elStatus, elResult, elHandPanel, elControls, elHistoryPanel),
     ),
   );
 
@@ -155,8 +155,8 @@ export function mountApp(root: HTMLElement, engine: Engine, pvp: PvpClient, opti
         "data-value": String(c.value),
         ...(enabled ? {} : { disabled: "" }),
       },
-      h("span", { class: "face" }, `${c.suit}${c.label}`),
-      h("span", { class: "val" }, `=${c.value}`),
+      h("span", { class: "face" }, h("span", {}, c.label), h("span", { class: "suit" }, c.suit)),
+      h("span", { class: "val" }, String(c.value)),
     );
     if (pos >= 0) btn.append(h("span", { class: "badge" }, pos === 0 ? "a" : "b"));
     btn.addEventListener("click", () => {
@@ -181,8 +181,8 @@ export function mountApp(root: HTMLElement, engine: Engine, pvp: PvpClient, opti
         title: "x と y を入れ替え",
         ...(off ? { disabled: "" } : {}),
       },
-      swapped ? "x" : "y",
-      h("span", { class: "eq-sub" }, "⇄"),
+      h("span", { class: "eq-term" }, variable(swapped ? "x" : "y")),
+      h("span", { class: "eq-sub" }, "入替"),
     );
     axisBtn.addEventListener("click", () => {
       sel.form = toggleAxis(sel.form);
@@ -200,7 +200,8 @@ export function mountApp(root: HTMLElement, engine: Engine, pvp: PvpClient, opti
           "data-sign": String(cur),
           ...(off || zero ? { disabled: "" } : {}),
         },
-        cur > 0 ? "+" : "−",
+        h("span", { class: "eq-term" }, cur > 0 ? "+" : "−"),
+        h("span", { class: "eq-sub" }, "符号"),
       );
       b.addEventListener("click", () => {
         sel[which] = cur > 0 ? -1 : 1;
@@ -219,8 +220,8 @@ export function mountApp(root: HTMLElement, engine: Engine, pvp: PvpClient, opti
         title: "傾きを逆数にする",
         ...(off || va === 0 ? { disabled: "" } : {}),
       },
-      recip ? `1/${aLabel}` : aLabel,
-      h("span", { class: "eq-sub" }, "1/a"),
+      h("span", { class: `eq-term${va === null ? " empty" : ""}` }, recip ? fraction(aLabel) : aLabel),
+      h("span", { class: "eq-sub" }, "逆数"),
     );
     recipBtn.addEventListener("click", () => {
       sel.form = toggleReciprocal(sel.form);
@@ -236,7 +237,7 @@ export function mountApp(root: HTMLElement, engine: Engine, pvp: PvpClient, opti
       h("span", { class: "eq-op" }, "="),
       signBtn("sa", va === 0),
       recipBtn,
-      h("span", { class: "eq-var" }, swapped ? "y" : "x"),
+      h("span", { class: "eq-var" }, variable(swapped ? "y" : "x")),
       signBtn("sb", vb === 0),
       bSlot,
     );
@@ -254,13 +255,14 @@ export function mountApp(root: HTMLElement, engine: Engine, pvp: PvpClient, opti
 
     elControls.replaceChildren(
       renderEquationBuilder(st, off),
-      h("div", { class: "eq-actions" }, play, h("span", { id: "preview-info", class: info.cls }, info.text)),
+      h("div", { class: "eq-actions" }, play, h("span", { id: "preview-info", class: info.cls }, off ? "" : info.text)),
     );
   }
 
   function renderStatus(st: BoardState) {
     const turnNo = Math.min(st.turn + 1, st.rules.turns);
     const [mine, theirs] = scoresOf(st, view);
+    const [myShare, theirShare] = sharesOf(st, view);
     elStatus.replaceChildren(
       h(
         "div",
@@ -270,14 +272,20 @@ export function mountApp(root: HTMLElement, engine: Engine, pvp: PvpClient, opti
       ),
       h(
         "div",
+        { class: "territory", title: "盤面に占める面積の割合" },
+        h("span", { class: "me", style: `width: ${myShare}` }),
+        h("span", { class: "cpu", style: `width: ${theirShare}` }),
+      ),
+      h(
+        "div",
         { class: "meta" },
-        h("span", { id: "turn" }, `ターン ${turnNo} / ${st.rules.turns}`),
-        h("span", {}, `山札 ${st.deckCount} 枚`),
         h(
           "span",
           { id: "turn-text", class: st.current !== view.seat && !st.over ? "cpu-turn" : "" },
           turnLabel(st, view, busy && pvpStatus === null),
         ),
+        h("span", { id: "turn" }, `ターン ${turnNo} / ${st.rules.turns}`),
+        h("span", {}, `山札 ${st.deckCount} 枚`),
       ),
     );
   }
@@ -298,18 +306,33 @@ export function mountApp(root: HTMLElement, engine: Engine, pvp: PvpClient, opti
     elHand.replaceChildren(...st.hands[view.seat].map((_, k) => cardEl(st, k, canPick)));
   }
 
+  function historyItem(e: HistoryEntry): HTMLLIElement {
+    const { who, label, cards, gain } = historyRow(e, view);
+    return h(
+      "li",
+      { class: `p${relativeSeat(e.player, view)}` },
+      h("span", { class: "who" }, who),
+      label === null ? h("span", { class: "pass" }, "パス") : mathLabel(label),
+      h("span", { class: "used" }, cards),
+      h("span", { class: "gain" }, gain),
+    );
+  }
+
   function renderHistory(st: BoardState) {
-    const items = [...st.history]
-      .reverse()
-      .map((e) => h("li", { class: `p${relativeSeat(e.player, view)}` }, historyLine(e, view)));
-    elHistory.replaceChildren(...items);
+    elHistory.replaceChildren(...[...st.history].reverse().map(historyItem));
+  }
+
+  function isUnmatched(): boolean {
+    return pvpStatus !== null && matchOf(pvpStatus) === null;
   }
 
   function renderPvp() {
     elPvp.hidden = pvpStatus === null;
-    const unmatched = pvpStatus !== null && matchOf(pvpStatus) === null;
+    const unmatched = isUnmatched();
     elStatus.hidden = unmatched;
     elControls.hidden = unmatched;
+    elHandPanel.hidden = unmatched;
+    elHistoryPanel.hidden = unmatched;
     const inProgress = pvpStatus?.phase === "searching" || pvpStatus?.phase === "playing";
     btnNew.disabled = inProgress;
     selMode.disabled = inProgress;
@@ -339,6 +362,7 @@ export function mountApp(root: HTMLElement, engine: Engine, pvp: PvpClient, opti
     const move = myTurn ? findMove(st, sel, view.seat) : null;
     elBoard.replaceChildren(boardSvg(st, guide ? move : null, view));
     renderPvp();
+    btnNew.classList.toggle("primary", st.over || isUnmatched());
     renderStatus(st);
     renderResult(st);
     renderHands(st, myTurn);

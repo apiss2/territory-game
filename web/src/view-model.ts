@@ -2,8 +2,9 @@ import type { BoardState, HistoryEntry, LegalMove } from "./state.js";
 
 export const HUMAN = 0;
 export const CPU = 1;
+export const BOARD_AREA = 400;
 export const LEVEL_NAMES = ["弱い", "普通", "強い"] as const;
-export const COLORS = ["#2f6fb5", "#c4473f"] as const;
+export const COLORS = ["#1f56a8", "#bd3618"] as const;
 
 export interface Perspective {
   seat: 0 | 1;
@@ -60,6 +61,11 @@ export function toggleReciprocal(form: 0 | 1 | 2): 0 | 1 | 2 {
   return form === 1 ? 0 : 1;
 }
 
+export function sharesOf(st: BoardState, view: Perspective): [string, string] {
+  const [mine, theirs] = scoresOf(st, view).map((v) => `${((v / BOARD_AREA) * 100).toFixed(2)}%`);
+  return [mine, theirs];
+}
+
 export function fmt(v: number): string {
   const rounded = Math.round(v * 100) / 100 || 0;
   return rounded.toFixed(2).replace(/\.?0+$/, "");
@@ -105,11 +111,17 @@ export function resultSummary(st: BoardState, view: Perspective): { text: string
   return { text: `${withParticle(view.opponent, "の")}勝ち${score}`, cls: "result lose" };
 }
 
-export function historyLine(e: HistoryEntry, view: Perspective): string {
+export interface HistoryRow {
+  who: string;
+  label: string | null;
+  cards: string;
+  gain: string;
+}
+
+export function historyRow(e: HistoryEntry, view: Perspective): HistoryRow {
   const who = nameOf(e.player, view);
-  if (e.type === "pass") return `${who}: パス`;
-  const gain = e.gained > 0 ? ` +${fmt(e.gained)}` : "";
-  return `${who}: ${e.label}（${e.cards.join(", ")}）${gain}`;
+  if (e.type === "pass") return { who, label: null, cards: "", gain: "" };
+  return { who, label: e.label, cards: e.cards.join(" "), gain: e.gained > 0 ? `+${fmt(e.gained)}` : "" };
 }
 
 export function resolveFirst(value: string, rand: number): 0 | 1 {

@@ -71,7 +71,7 @@ function rate({ rating }: RatingView): string {
 
 function pairText(match: MatchStateMessage): string {
   const { players, seat } = match;
-  return `${DIVISION_NAMES[match.division]} ・ あなた ${rate(players[seat])} ・ 相手 ${rate(players[1 - seat])}`;
+  return `${DIVISION_NAMES[match.division]}　あなた ${rate(players[seat])}　相手 ${rate(players[1 - seat])}`;
 }
 
 function changeText(match: MatchStateMessage, ratings: [RatingView, RatingView]): string {

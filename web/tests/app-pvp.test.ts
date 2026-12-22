@@ -74,6 +74,8 @@ describe("online play in the app", () => {
     expect([$("#status").hidden, $("#controls").hidden]).toEqual([true, true]);
     expect([button("#pvp-cancel").hidden, button("#pvp-resign").hidden]).toEqual([false, true]);
     expect(root.querySelectorAll("#hand .card")).toHaveLength(0);
+    expect([$("#hand-panel").hidden, $("#history-panel").hidden]).toEqual([true, true]);
+    expect(button("#new-game").classList.contains("primary")).toBe(true);
 
     button("#pvp-cancel").click();
     expect(pvp.leave).toHaveBeenCalledTimes(1);
@@ -86,6 +88,8 @@ describe("online play in the app", () => {
     await vi.runAllTimersAsync();
     expect($("#pvp").hidden).toBe(true);
     expect([$("#status").hidden, $("#controls").hidden]).toEqual([false, false]);
+    expect([$("#hand-panel").hidden, $("#history-panel").hidden]).toEqual([false, false]);
+    expect(button("#new-game").classList.contains("primary")).toBe(false);
     expect(root.querySelectorAll("#hand .card")).toHaveLength(2);
     expect(window.__tgSeat).toBe(0);
   });
@@ -98,9 +102,9 @@ describe("online play in the app", () => {
     expect($(".score.cpu span").textContent).toBe("相手");
     expect($("#turn-text").textContent).toBe("あなたの手番");
     expect($("#turn-text").className).toBe("");
-    expect(root.querySelector(".segments line")!.getAttribute("stroke")).toBe("#c4473f");
+    expect(root.querySelector(".segments line")!.getAttribute("stroke")).toBe("#bd3618");
     expect(root.querySelector(".segments title")!.textContent).toBe("相手: y = 0");
-    expect($("#pvp-ratings").textContent).toBe("補助輪なし ・ あなた 1500 ・ 相手 1600");
+    expect($("#pvp-ratings").textContent).toBe("補助輪なし　あなた 1500　相手 1600");
     expect($("#pvp-message").className).toBe("");
     expect($("#status").hidden).toBe(false);
     play(matchState({ view: { history: [{ type: "pass", player: 1 }], current: 0, legal: [] } }));
@@ -122,7 +126,7 @@ describe("online play in the app", () => {
     expect(root.querySelectorAll("#hand .card.selected")).toHaveLength(1);
     expect($("#pvp-message").className).toBe("alert");
     cards()[1].click();
-    expect(root.querySelector("line.preview")!.getAttribute("stroke")).toBe("#2f6fb5");
+    expect(root.querySelector("line.preview")!.getAttribute("stroke")).toBe("#1f56a8");
     button("#play-btn").click();
     expect(pvp.play.mock.calls).toEqual([[1, 5]]);
     expect(engine.play).not.toHaveBeenCalled();
