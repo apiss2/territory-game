@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runInBrowser } from "../e2e/browser.mjs";
 import { Player } from "../e2e/player.mjs";
-import { startLocalWeb } from "../e2e/servers.mjs";
+import { startServer } from "../e2e/servers.mjs";
 
 const outDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "out");
 const RESULTS = { 0: "Win!", 1: "Lose", [-1]: "Draw" };
@@ -46,5 +46,7 @@ async function playCpuGame(player) {
 }
 
 fs.mkdirSync(outDir, { recursive: true });
-const web = await startLocalWeb();
-await runInBrowser(async (browser) => playCpuGame(await Player.open(browser, "cpu", web)), { cleanUp: web.stop });
+const server = await startServer();
+await runInBrowser(async (browser) => playCpuGame(await Player.open(browser, "cpu", server.url)), {
+  cleanUp: server.stop,
+});

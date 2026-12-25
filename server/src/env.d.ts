@@ -8,7 +8,7 @@ declare namespace Cloudflare {
     DB: D1Database;
     MATCH: DurableObjectNamespace<import("./match.js").MatchDO>;
     MATCHMAKER: DurableObjectNamespace<import("./matchmaker.js").MatchmakerDO>;
-    ALLOWED_ORIGINS: string;
+    REGISTRATION_LIMIT: RateLimit;
     TURN_LIMIT_MS: string;
     DISCONNECT_GRACE_MS: string;
   }

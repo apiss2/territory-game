@@ -189,6 +189,5 @@ export class WsEngine implements PvpClient {
 }
 
 export function createPvpClient(): PvpClient {
-  const serverUrl = document.querySelector<HTMLMetaElement>('meta[name="tg-server"]')!.content;
-  return new WsEngine(serverUrl, new PlayerApi(serverUrl));
+  return new WsEngine(location.origin, new PlayerApi(location.origin));
 }

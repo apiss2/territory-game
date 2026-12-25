@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { ORIGIN, call, register, upgrade } from "./helpers.js";
+import { ORIGIN, call, register, requestRegistration, upgrade } from "./helpers.js";
 
 const UNKNOWN_MATCH = "/api/match/00000000-0000-4000-8000-000000000000";
 
@@ -24,14 +24,22 @@ describe("/api/me", () => {
     },
   );
 
-  it("allows only configured origins and methods", async () => {
-    const allowed = await call("/api/me", { method: "OPTIONS", headers: { origin: ORIGIN } });
-    expect(allowed.status).toBe(204);
-    expect(allowed.headers.get("access-control-allow-origin")).toBe(ORIGIN);
-    expect(allowed.headers.get("access-control-allow-headers")).toBe("authorization");
-    const denied = await call("/api/me", { method: "OPTIONS", headers: { origin: "http://evil.test" } });
-    expect(denied.headers.get("access-control-allow-origin")).toBeNull();
-    expect((await call("/api/me", { method: "DELETE" })).status).toBe(405);
+  it.each(["DELETE", "OPTIONS"])("rejects method %s without exposing the API to other origins", async (method) => {
+    const res = await call("/api/me", { method, headers: { origin: "http://evil.test" } });
+    expect(res.status).toBe(405);
+    expect(res.headers.get("access-control-allow-origin")).toBeNull();
+  });
+
+  it("limits registrations per client address without storing rejected players", async () => {
+    const statuses: number[] = [];
+    while (statuses.length < 41) statuses.push((await requestRegistration("203.0.113.1")).status);
+    const created = statuses.filter((status) => status === 201).length;
+    expect(statuses.slice(0, 20)).toEqual(Array(20).fill(201));
+    expect(statuses.filter((status) => status === 429)).toHaveLength(41 - created);
+    expect(created).toBeLessThan(41);
+    const stored = await env.DB.prepare("SELECT COUNT(*) AS count FROM players").first<{ count: number }>();
+    expect(stored!.count).toBe(created);
+    expect((await requestRegistration("203.0.113.2")).status).toBe(201);
   });
 });
 
@@ -43,7 +51,9 @@ describe("websocket routes", () => {
     expect((await call("/api/matchmake")).status).toBe(404);
     expect((await call("/api/matchmake/other")).status).toBe(404);
     expect((await call("/api/matchmake/plain")).status).toBe(426);
-    expect((await upgrade("/api/matchmake/plain", token, { origin: "http://evil.test" })).status).toBe(403);
+    for (const origin of ["http://evil.test", "https://server.test", "http://server.test:8080", "null"]) {
+      expect((await upgrade("/api/matchmake/plain", token, { origin })).status).toBe(403);
+    }
     expect((await upgrade("/api/matchmake/plain", "0".repeat(64))).status).toBe(401);
     for (const protocol of ["tg", `other, ${token}`]) {
       const res = await upgrade("/api/matchmake/plain", token, { "sec-websocket-protocol": protocol });

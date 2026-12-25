@@ -10,15 +10,20 @@ import type {
 import type { MatchDO } from "../src/match.js";
 import type { MatchRecord } from "../src/match-state.js";
 
-export const ORIGIN = "http://localhost:8000";
-const BASE = "http://server.test";
+export const ORIGIN = "http://server.test";
 
 export function call(path: string, init: RequestInit = {}): Promise<Response> {
-  return exports.default.fetch(new Request(`${BASE}${path}`, init));
+  return exports.default.fetch(new Request(`${ORIGIN}${path}`, init));
+}
+
+let registrations = 0;
+
+export function requestRegistration(ip: string): Promise<Response> {
+  return call("/api/me", { method: "POST", headers: { "cf-connecting-ip": ip } });
 }
 
 export async function register(): Promise<Registration & { id: string }> {
-  const res = await call("/api/me", { method: "POST" });
+  const res = await requestRegistration(`client-${registrations++}`);
   const body = await res.json<Registration>();
   const row = await env.DB.prepare("SELECT id FROM players ORDER BY rowid DESC LIMIT 1").first<{ id: string }>();
   return { ...body, id: row!.id };

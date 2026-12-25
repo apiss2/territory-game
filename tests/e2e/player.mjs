@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 const WAIT = { timeout: 20_000 };
 
 export class Player {
-  constructor(name, context, page, urls) {
+  constructor(name, context, page, url) {
     this.name = name;
     this.context = context;
     this.page = page;
-    this.urls = urls;
+    this.url = url;
     this.errors = [];
     page.on("pageerror", (e) => this.errors.push(`${name}: ${e.message}`));
     page.on("console", (m) => {
@@ -16,16 +16,16 @@ export class Player {
     page.on("dialog", (d) => void d.accept());
   }
 
-  static async open(browser, name, urls, initScript = () => {}) {
+  static async open(browser, name, url, initScript = () => {}) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     await context.addInitScript(initScript);
-    const player = new Player(name, context, await context.newPage(), urls);
+    const player = new Player(name, context, await context.newPage(), url);
     await player.load();
     return player;
   }
 
   async load() {
-    await this.page.goto(this.urls.webUrl);
+    await this.page.goto(this.url);
     await this.page.waitForFunction(() => document.querySelector("#title:not([hidden])"), null, WAIT);
   }
 
@@ -99,7 +99,7 @@ export class Player {
 
   async profile() {
     const token = await this.page.evaluate(() => localStorage.getItem("tg.token"));
-    const res = await fetch(`${this.urls.apiUrl}/api/me`, { headers: { authorization: `Bearer ${token}` } });
+    const res = await fetch(`${this.url}/api/me`, { headers: { authorization: `Bearer ${token}` } });
     assert.equal(res.status, 200);
     return res.json();
   }

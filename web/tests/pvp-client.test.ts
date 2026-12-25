@@ -238,10 +238,14 @@ describe("match", () => {
     expect(FakeSocket.all).toHaveLength(count);
   });
 
-  it("uses the server address of the page and wss for https", async () => {
-    document.head.innerHTML = '<meta name="tg-server" content="https://api.test">';
-    setup();
+  it.each([
+    ["http://game.test:8787", "ws://game.test:8787/api/matchmake/plain"],
+    ["https://game.test", "wss://game.test/api/matchmake/plain"],
+  ])("connects to the origin of the page %s", async (origin, socketUrl) => {
+    const { fetchMock } = setup();
+    vi.stubGlobal("location", { origin });
     await createPvpClient().search("plain");
-    expect(latest().url).toBe("wss://api.test/api/matchmake/plain");
+    expect(fetchMock.mock.calls[0][0]).toBe(`${origin}/api/me`);
+    expect(latest().url).toBe(socketUrl);
   });
 });
