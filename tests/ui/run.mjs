@@ -11,6 +11,31 @@ const RESULTS = { 0: "Win!", 1: "Lose", [-1]: "Draw" };
 
 const greedy = ({ legal }) => legal.reduce((a, b) => (b.gain > a.gain ? b : a));
 
+async function checkShare(player) {
+  const { page } = player;
+  const context = page.context();
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await context.route("https://x.com/**", (route) => route.fulfill({ contentType: "text/html", body: "" }));
+  const [popup] = await Promise.all([context.waitForEvent("page"), page.click("#share")]);
+  await popup.waitForURL("https://x.com/intent/post?**");
+  const text = new URL(popup.url()).searchParams.get("text");
+  assert.match(
+    text,
+    /^1次関数陣取りゲーム（数強モード）\nCPU [にと](勝ち|負け|引き分け)ました\n[\d.]+ 対 [\d.]+\nhttp/,
+  );
+  await popup.close();
+  await page.bringToFront();
+  assert.equal(await page.textContent("#share-note"), "投稿画面に画像を貼り付けてください");
+  const image = await page.evaluate(async () => {
+    const [item] = await navigator.clipboard.read();
+    const blob = await item.getType("image/png");
+    const { width, height } = await createImageBitmap(blob);
+    return { width, height, bytes: [...new Uint8Array(await blob.arrayBuffer())] };
+  });
+  assert.deepEqual([image.width, image.height], [1600, 900]);
+  fs.writeFileSync(path.join(outDir, "08-share.png"), Buffer.from(image.bytes));
+}
+
 async function playCpuGame(player) {
   const { page } = player;
   const shot = (name) => page.screenshot({ path: path.join(outDir, name) });
@@ -29,6 +54,7 @@ async function playCpuGame(player) {
   await shot("04-final.png");
   assert.equal(turn, rules.turns);
   assert.equal(heading, RESULTS[winner]);
+  await checkShare(player);
   await page.setViewportSize({ width: 420, height: 900 });
   await shot("05-narrow-result.png");
   await page.click("#view-board");

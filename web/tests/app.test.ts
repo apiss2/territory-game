@@ -187,6 +187,7 @@ describe("app", () => {
     expect([textOf(root, "#result-reason"), textOf(root, "#result-ratings")]).toEqual(["", ""]);
     expect([...overlay.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
       "再戦",
+      "X に投稿",
       "対局を振り返る",
       "タイトルへ戻る",
     ]);
