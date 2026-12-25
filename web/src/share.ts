@@ -9,7 +9,6 @@ export interface SharePost {
 
 export interface Sharer {
   label: string;
-  guide: string;
   send: (post: SharePost) => Promise<void>;
 }
 
@@ -19,7 +18,6 @@ const isCancel = (e: unknown) => e instanceof DOMException && e.name === "AbortE
 
 const sheetSharer: Sharer = {
   label: "結果を共有",
-  guide: "",
   async send({ text, image }) {
     const files = [pngFile([await svgToPng(image)])];
     await navigator.share({ text, files }).catch((e: unknown) => {
@@ -30,7 +28,6 @@ const sheetSharer: Sharer = {
 
 const twitterSharer: Sharer = {
   label: "ツイートする",
-  guide: "画像をコピーして投稿画面を開きます",
   async send({ text, image }) {
     await navigator.clipboard.write([new ClipboardItem({ [PNG]: svgToPng(image) })]);
     window.open(`https://x.com/intent/post?${new URLSearchParams({ text })}`, "_blank", "noopener");

@@ -182,10 +182,10 @@ describe("device sharer", () => {
 });
 
 describe("share button", () => {
-  it("shows guidance, progress, and failure, and resets for the next result", async () => {
+  it("shows progress and failure, and resets for the next result", async () => {
     const attempts: { resolve: () => void; reject: (e: unknown) => void }[] = [];
     const send = vi.fn<Sharer["send"]>(() => new Promise((resolve, reject) => attempts.push({ resolve, reject })));
-    const sharer: Sharer = { label: "共有", guide: "案内", send };
+    const sharer: Sharer = { label: "共有", send };
     const newGame = async () => finalState(0) as State;
     const root = makeRoot();
     mountApp(root, { newGame } as Engine, idlePvp(), { sharer });
@@ -195,21 +195,21 @@ describe("share button", () => {
 
     choose(root, "division-assisted", "start");
     await flush();
-    expect(look()).toEqual(["共有", false, "案内"]);
+    expect(look()).toEqual(["共有", false, ""]);
     choose(root, "share", "share");
     expect(send).toHaveBeenCalledTimes(1);
     expect(send.mock.calls[0][0].text).toBe(
       `1次関数陣取りゲーム（数弱モード）\nCPU に勝ちました\n8 対 2.5\n${window.location.origin}`,
     );
-    expect(look()).toEqual(["共有", true, "案内"]);
+    expect(look()).toEqual(["共有", true, ""]);
     attempts[0].reject(new Error("x"));
     await flush();
     expect(look()).toEqual(["共有", false, "共有できませんでした"]);
     choose(root, "share");
     attempts[1].resolve();
     await flush();
-    expect(look()).toEqual(["共有", false, "案内"]);
+    expect(look()).toEqual(["共有", false, ""]);
     choose(root, "view-board", "show-result");
-    expect(look()).toEqual(["共有", false, "案内"]);
+    expect(look()).toEqual(["共有", false, ""]);
   });
 });
