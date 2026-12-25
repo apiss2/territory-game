@@ -13,6 +13,7 @@ export function inspectLayout(scope) {
   const MIN_TEXT_PX = 9;
   const MIN_CONTRAST = 4.5;
   const MAX_CARD_WIDTH = 100;
+  const MIN_TOUCH_PX = 44;
   const SLACK = 1;
   const issues = [];
   const root = document.querySelector(scope);
@@ -78,7 +79,7 @@ export function inspectLayout(scope) {
   }
 
   function checkContainers() {
-    const pairs = all(".right > *").flatMap((panel) => [
+    const pairs = all(".right > *, .title > *, .result-card, .result-card > *").flatMap((panel) => [
       [panel, panel.parentElement],
       ...[...panel.children].map((child) => [child, panel]),
     ]);
@@ -145,17 +146,16 @@ export function inspectLayout(scope) {
       const { width } = card.getBoundingClientRect();
       if (width > MAX_CARD_WIDTH) report("カードが大きすぎる", card, `${width.toFixed(0)}px`);
     }
-    const toggle = document.querySelector("#settings-toggle");
-    if (!isShown(toggle)) return;
+    if (!matchMedia("(max-width: 960px)").matches) return;
     for (const actions of all(".eq-actions").filter(isShown)) {
       const boxes = [...actions.children].map((el) => el.getBoundingClientRect()).filter(({ width }) => width > 0);
       const gap = actions.getBoundingClientRect().right - Math.max(...boxes.map(({ right }) => right));
       if (gap > SLACK) report("行の右に隙間がある", actions, `${gap.toFixed(0)}px`);
     }
-    for (const input of all("#settings label > :is(select, input)").filter(isShown)) {
-      const label = texts.find(({ el }) => el === input.parentElement);
-      if (label && label.box.right > input.getBoundingClientRect().left)
-        report("設定の項目名が左にない", input, `「${label.el.textContent}」`);
+    for (const target of all("header button, .title button, .option, .result-actions button").filter(isShown)) {
+      const { height } = target.getBoundingClientRect();
+      if (height < MIN_TOUCH_PX - SLACK)
+        report("押しにくい", target, `「${target.textContent}」 ${height.toFixed(0)}px`);
     }
   }
 

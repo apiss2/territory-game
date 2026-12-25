@@ -39,6 +39,7 @@ export interface WorkerClientPort {
 
 export class WorkerEngine implements Engine {
   private nextId = 1;
+  private failure: Error | null = null;
   private readonly pending = new Map<number, { resolve: (s: State) => void; reject: (e: Error) => void }>();
 
   constructor(
@@ -51,13 +52,15 @@ export class WorkerEngine implements Engine {
       else entry?.resolve(data.state);
     });
     worker.addEventListener("error", (ev) => {
-      const err = new Error(ev.message || "Worker エラー");
-      for (const entry of this.pending.values()) entry.reject(err);
+      const failure = new Error(ev.message || "Worker エラー");
+      this.failure = failure;
+      for (const entry of this.pending.values()) entry.reject(failure);
       this.pending.clear();
     });
   }
 
   private call(call: EngineCall): Promise<State> {
+    if (this.failure) return Promise.reject(this.failure);
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });

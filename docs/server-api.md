@@ -7,7 +7,7 @@
 | `POST /api/me` | 匿名プレイヤーを登録し、`{ "token", "player" }` を返します（201）                     |
 | `GET /api/me`  | `Authorization: Bearer <token>` のプレイヤー情報を返します。無効なトークンは 401 です |
 
-`player` は部門ごとの成績です。`plain` は補助輪なし、`assisted` は補助輪ありです。
+`player` は部門ごとの成績です。`plain` は数強モード（補助線なし）、`assisted` は数弱モード（補助線あり）です。
 
 ```json
 {

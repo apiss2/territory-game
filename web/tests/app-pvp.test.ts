@@ -5,7 +5,7 @@ import type { PvpStatus } from "../src/pvp-client.js";
 import type { MatchStateMessage } from "../src/protocol.js";
 import { boardStateOf } from "../src/pvp-view.js";
 import type { State } from "../src/state.js";
-import { idlePvp, makeRoot, matchState } from "./fixtures.js";
+import { choose, idlePvp, makeRoot, matchState } from "./fixtures.js";
 
 const cpuState = { ...boardStateOf(matchState({ seat: 0 })), current: 0 } as State;
 
@@ -19,13 +19,27 @@ const show = (status: PvpStatus) => pvp.emit({ type: "status", status });
 const play = (match: MatchStateMessage, online = true) =>
   show({ phase: "playing", match, online, deadline: Date.now() + match.remainingMs });
 
-function choosePvp() {
-  const mode = $<HTMLSelectElement>("#mode");
-  mode.value = "pvp";
-  mode.dispatchEvent(new Event("change"));
-}
+const search = (division = "plain") => choose(root, "mode-pvp", `division-${division}`, "start");
+const visible = () => [!$("#title").hidden, !$("header").hidden, !$(".layout").hidden];
+const TITLE = [true, false, false];
+const GAME = [false, true, true];
+const finished = (overrides: Partial<MatchStateMessage> = {}) =>
+  show({
+    phase: "finished",
+    match: matchState({
+      result: {
+        winner: 1,
+        reason: "resign",
+        ratings: [
+          { rating: 1580, rd: 80 },
+          { rating: 1530, rd: 88 },
+        ],
+      },
+      ...overrides,
+    }),
+  });
 
-beforeEach(async () => {
+beforeEach(() => {
   vi.useFakeTimers({ now: 0 });
   root = makeRoot();
   pvp = idlePvp();
@@ -34,7 +48,7 @@ beforeEach(async () => {
     play: vi.fn(async () => cpuState),
     cpu: async () => cpuState,
   };
-  await mountApp(root, engine, pvp, { cpuDelayMs: 0 });
+  mountApp(root, engine, pvp, { cpuDelayMs: 0 });
 });
 
 afterEach(() => {
@@ -43,56 +57,73 @@ afterEach(() => {
 });
 
 describe("online play in the app", () => {
-  it("switches settings by mode", () => {
-    const labels = () => ["#level", "#first"].map((q) => $(q).closest("label")!.hidden);
-    expect(labels()).toEqual([false, false]);
-    expect($("#pvp").hidden).toBe(true);
-    expect(Array.from(root.querySelectorAll("#mode option")).map((o) => o.textContent)).toEqual(["CPU 戦", "対人戦"]);
-    choosePvp();
-    expect(labels()).toEqual([true, true]);
-    expect(button("#new-game").textContent).toBe("対戦相手を探す");
-    $<HTMLSelectElement>("#mode").value = "cpu";
-    $("#mode").dispatchEvent(new Event("change"));
-    expect(labels()).toEqual([false, false]);
-    expect(button("#new-game").textContent).toBe("新しいゲーム");
-  });
-
-  it("searches, cancels, and returns to a CPU game", async () => {
-    choosePvp();
-    button("#settings-toggle").click();
-    button("#new-game").click();
+  it("searches with the chosen division and cancels back to the title", async () => {
+    search();
     expect(pvp.search.mock.calls).toEqual([["plain"]]);
-    expect($("#settings").classList.contains("open")).toBe(false);
+    expect(engine.newGame).not.toHaveBeenCalled();
+    expect(visible()).toEqual(GAME);
+    expect($("#pvp-ratings").textContent).toBe("数強モード");
     show({ phase: "searching", division: "plain", standing: { rating: 1500, rd: 350, games: 0, wins: 0 } });
     expect($("#pvp").hidden).toBe(false);
     expect($("#pvp-message").textContent).toBe("対戦相手を探しています…");
-    expect($("#pvp-ratings").textContent).toBe("補助輪なしのレート 1500");
+    expect($("#pvp-ratings").textContent).toBe("数強モードのレート 1500");
     expect($("#clock").textContent).toBe("");
-    expect([button("#new-game").disabled, $<HTMLSelectElement>("#mode").disabled]).toEqual([true, true]);
     expect([$("#status").hidden, $("#controls").hidden]).toEqual([true, true]);
+    expect([$("#hand-panel").hidden, $("#history-panel").hidden]).toEqual([true, true]);
     expect([button("#pvp-cancel").hidden, button("#pvp-resign").hidden]).toEqual([false, true]);
     expect(root.querySelectorAll("#hand .card")).toHaveLength(0);
-    expect([$("#hand-panel").hidden, $("#history-panel").hidden]).toEqual([true, true]);
-    expect(button("#new-game").classList.contains("primary")).toBe(true);
 
     button("#pvp-cancel").click();
     expect(pvp.leave).toHaveBeenCalledTimes(1);
-    show({ phase: "idle" });
-    expect([button("#new-game").disabled, $<HTMLSelectElement>("#mode").disabled]).toEqual([false, false]);
-    expect(button("#pvp-cancel").hidden).toBe(true);
+    expect(visible()).toEqual(TITLE);
+    expect($<HTMLInputElement>("#mode-pvp").checked).toBe(true);
 
-    $<HTMLSelectElement>("#mode").value = "cpu";
-    button("#new-game").click();
+    choose(root, "mode-cpu", "start");
     await vi.runAllTimersAsync();
     expect($("#pvp").hidden).toBe(true);
     expect([$("#status").hidden, $("#controls").hidden]).toEqual([false, false]);
     expect([$("#hand-panel").hidden, $("#history-panel").hidden]).toEqual([false, false]);
-    expect(button("#new-game").classList.contains("primary")).toBe(false);
     expect(root.querySelectorAll("#hand .card")).toHaveLength(2);
     expect(window.__tgSeat).toBe(0);
   });
 
+  it("leaves the queue without confirmation", () => {
+    const confirm = vi.spyOn(window, "confirm");
+    search();
+    button("#back-title").click();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(pvp.resign).not.toHaveBeenCalled();
+    expect(pvp.leave).toHaveBeenCalledTimes(1);
+    expect(visible()).toEqual(TITLE);
+  });
+
+  it("resigns a running match before returning to the title only when confirmed", () => {
+    search();
+    play(matchState());
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    button("#back-title").click();
+    expect(confirm.mock.calls).toEqual([["対局を終了してタイトルに戻りますか？"]]);
+    expect([pvp.resign.mock.calls.length, pvp.leave.mock.calls.length]).toEqual([0, 0]);
+    expect(visible()).toEqual(GAME);
+    confirm.mockReturnValue(true);
+    button("#back-title").click();
+    expect([pvp.resign.mock.calls.length, pvp.leave.mock.calls.length]).toEqual([1, 1]);
+    expect(pvp.resign.mock.invocationCallOrder[0]).toBeLessThan(pvp.leave.mock.invocationCallOrder[0]);
+    expect(visible()).toEqual(TITLE);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("returns to the title from a failed connection", () => {
+    search();
+    show({ phase: "failed", message: "サーバに接続できません" });
+    expect($("#pvp-message").textContent).toBe("サーバに接続できません");
+    expect(button("#pvp-cancel").hidden).toBe(true);
+    button("#back-title").click();
+    expect(visible()).toEqual(TITLE);
+  });
+
   it("shows the match from the second seat", () => {
+    search();
     play(matchState());
     expect(window.__tgSeat).toBe(1);
     expect($("#score0").textContent).toBe("0");
@@ -102,7 +133,7 @@ describe("online play in the app", () => {
     expect($("#turn-text").className).toBe("");
     expect(root.querySelector(".segments line")!.getAttribute("stroke")).toBe("#b4321a");
     expect(root.querySelector(".segments title")!.textContent).toBe("相手: y = 0");
-    expect($("#pvp-ratings").textContent).toBe("補助輪なし　あなた 1500　相手 1600");
+    expect($("#pvp-ratings").textContent).toBe("数強モード　あなた 1500　相手 1600");
     expect($("#pvp-message").className).toBe("");
     expect($("#status").hidden).toBe(false);
     expect([button("#pvp-cancel").hidden, button("#pvp-resign").hidden]).toEqual([true, false]);
@@ -114,9 +145,7 @@ describe("online play in the app", () => {
   });
 
   it("sends a move once and waits for the server", () => {
-    $<HTMLInputElement>("#guide").checked = true;
-    choosePvp();
-    button("#new-game").click();
+    search("assisted");
     expect(pvp.search.mock.calls).toEqual([["assisted"]]);
     play(matchState({ division: "assisted" }));
     const cards = () => root.querySelectorAll<HTMLButtonElement>("#hand .card");
@@ -134,27 +163,30 @@ describe("online play in the app", () => {
     expect($("#turn-text").textContent).toBe("あなたの手番");
 
     pvp.emit({ type: "rejected", code: "illegal_move" });
-    expect($("#result").textContent).toBe("エラー: その線は引けません");
+    expect($("#error-banner").textContent).toBe("エラー: その線は引けません");
+    expect($("#error-banner").hidden).toBe(false);
     expect(button("#play-btn").disabled).toBe(false);
 
     play(matchState({ view: { turn: 2, current: 0, legal: [] } }));
-    expect($("#result").hidden).toBe(true);
+    expect($("#error-banner").hidden).toBe(true);
     expect(root.querySelectorAll("#hand .card.selected")).toHaveLength(0);
   });
 
-  it("shows the guide line by the division of the match, not by the checkbox", () => {
+  it("shows the guide line by the division of the match, not by the search", () => {
     const cards = () => root.querySelectorAll<HTMLButtonElement>("#hand .card");
     const pick = () => [0, 1].forEach((k) => cards()[k].click());
-    $<HTMLInputElement>("#guide").checked = true;
+    search("assisted");
+    expect($("#division-name").textContent).toBe("数弱モード");
     play(matchState());
+    expect($("#division-name").textContent).toBe("数強モード");
     pick();
     expect(root.querySelector("line.preview")).toBeNull();
-    $<HTMLInputElement>("#guide").checked = false;
     play(matchState({ division: "assisted" }));
     expect(root.querySelector("line.preview")).not.toBeNull();
   });
 
   it("disables actions while reconnecting", () => {
+    search();
     play(matchState(), false);
     expect($("#pvp-message").textContent).toBe("再接続しています…");
     expect(button("#hand .card").disabled).toBe(true);
@@ -162,6 +194,7 @@ describe("online play in the app", () => {
   });
 
   it("counts down only while playing", () => {
+    search();
     play(matchState());
     expect($("#clock").textContent).toBe("残り 60 秒");
     vi.advanceTimersByTime(1_000);
@@ -173,10 +206,10 @@ describe("online play in the app", () => {
     expect(vi.getTimerCount()).toBe(0);
     expect($("#clock").textContent).toBe("");
     expect($("#pvp-message").textContent).toBe("サーバに接続できません");
-    expect(button("#new-game").disabled).toBe(false);
   });
 
   it("resigns only after confirmation", () => {
+    search();
     play(matchState());
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     button("#pvp-resign").click();
@@ -186,27 +219,43 @@ describe("online play in the app", () => {
     expect(pvp.resign).toHaveBeenCalledTimes(1);
   });
 
-  it("shows the result and allows the next search", () => {
-    const ratings: [{ rating: number; rd: number }, { rating: number; rd: number }] = [
-      { rating: 1580, rd: 80 },
-      { rating: 1530, rd: 88 },
-    ];
-    show({ phase: "finished", match: matchState({ result: { winner: 1, reason: "resign", ratings } }) });
-    expect($("#result").textContent).toBe("あなたの勝ち（0 - 4）");
-    expect($("#pvp-message").textContent).toBe("相手が投了しました");
-    expect($("#pvp-ratings").textContent).toBe("補助輪なしのレート 1500 → 1530（+30）");
+  it("shows the result with the reason and the rating change", () => {
+    search();
+    finished();
+    expect($("#result-overlay").hidden).toBe(false);
+    expect($("#result-heading").textContent).toBe("Win!");
+    expect(Array.from(root.querySelectorAll("#result-scores > div")).map((e) => e.textContent)).toEqual([
+      "あなた00.00%",
+      "相手41.00%",
+    ]);
+    expect($("#result-reason").textContent).toBe("相手が投了しました");
+    expect($("#result-ratings").textContent).toBe("数強モードのレート 1500 → 1530（+30）");
     expect(button("#hand .card").disabled).toBe(true);
     expect(button("#pvp-resign").hidden).toBe(true);
-    expect(button("#new-game").disabled).toBe(false);
+    button("#view-board").click();
+    expect([$("#result-overlay").hidden, $("#show-result").hidden]).toEqual([true, false]);
+    button("#show-result").click();
+    expect($("#result-overlay").hidden).toBe(false);
   });
 
-  it("starts searching even when the CPU engine never answers", () => {
-    root = makeRoot();
-    pvp = idlePvp();
-    void mountApp(root, { ...engine, newGame: () => new Promise(() => {}) }, pvp);
-    choosePvp();
-    button("#new-game").click();
-    show({ phase: "searching", division: "plain", standing: null });
-    expect($("#pvp").hidden).toBe(false);
+  it("searches again in the division of the finished match", () => {
+    search("plain");
+    finished({ division: "assisted" });
+    button("#rematch").click();
+    expect(pvp.search.mock.calls).toEqual([["plain"], ["assisted"]]);
+    expect([$("#result-overlay").hidden, $("#pvp-cancel").hidden]).toEqual([true, false]);
+    finished({ division: "assisted" });
+    expect($("#result-overlay").hidden).toBe(false);
+  });
+
+  it("returns to the title from the result without resigning", () => {
+    const confirm = vi.spyOn(window, "confirm");
+    search();
+    finished();
+    button("#result-title").click();
+    expect(visible()).toEqual(TITLE);
+    expect($("#result-overlay").hidden).toBe(true);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(pvp.resign).not.toHaveBeenCalled();
   });
 });
