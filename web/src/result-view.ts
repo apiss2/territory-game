@@ -65,7 +65,7 @@ export class ResultOverlay {
   private async runShare(onShare: () => Promise<void>): Promise<void> {
     this.share.disabled = true;
     this.shareNote.textContent = await onShare().then(
-      () => this.sharer.done,
+      () => this.sharer.guide,
       () => "共有できませんでした",
     );
     this.share.disabled = false;

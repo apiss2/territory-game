@@ -25,7 +25,7 @@ async function checkShare(player) {
   );
   await popup.close();
   await page.bringToFront();
-  assert.equal(await page.textContent("#share-note"), "投稿画面に画像を貼り付けてください");
+  assert.equal(await page.textContent("#share-note"), "画像をコピーして投稿画面を開きます");
   const image = await page.evaluate(async () => {
     const [item] = await navigator.clipboard.read();
     const blob = await item.getType("image/png");
