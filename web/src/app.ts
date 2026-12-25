@@ -14,6 +14,8 @@ import {
   type SessionStatus,
 } from "./pvp-view.js";
 import { ResultOverlay, type ResultContent } from "./result-view.js";
+import { sharePost } from "./share-view.js";
+import { deviceSharer, type Sharer } from "./share.js";
 import type { BoardState, LegalMove, Seat, State } from "./state.js";
 import { historyItem, statusPanel } from "./status-view.js";
 import { TitleView, type MatchSetup } from "./title-view.js";
@@ -30,6 +32,7 @@ export interface AppOptions {
   cpuDelayMs?: number;
   random?: () => number;
   seed?: () => bigint;
+  sharer?: Sharer;
 }
 
 const randomSeed = () => crypto.getRandomValues(new BigUint64Array(1))[0];
@@ -40,7 +43,7 @@ function errorBanner(text: string): HTMLElement {
 }
 
 export function mountApp(root: HTMLElement, engine: Engine, pvp: PvpClient, options: AppOptions = {}): void {
-  const { cpuDelayMs = 400, random = Math.random, seed = randomSeed } = options;
+  const { cpuDelayMs = 400, random = Math.random, seed = randomSeed, sharer = deviceSharer() } = options;
   const title = new TitleView(() => void start(title.setup));
   const game = {
     screen: "title" as "title" | "game",
@@ -59,14 +62,18 @@ export function mountApp(root: HTMLElement, engine: Engine, pvp: PvpClient, opti
     () => pvp.leave(),
     () => window.confirm("投了しますか？") && pvp.resign(),
   );
-  const overlay = new ResultOverlay({
-    onRematch: () => void start(game.setup),
-    onViewBoard: () => {
-      dismissResult(true);
-      showResult.focus();
+  const overlay = new ResultOverlay(
+    {
+      onRematch: () => void start(game.setup),
+      onViewBoard: () => {
+        dismissResult(true);
+        showResult.focus();
+      },
+      onTitle: leaveGame,
+      onShare: () => sharer.send(sharePost(game.board!, game.view, game.setup.division, window.location.origin)),
     },
-    onTitle: leaveGame,
-  });
+    sharer,
+  );
   const division = h("span", { id: "division-name", class: "division-name" });
   const showResult = button({ id: "show-result", click: () => dismissResult(false) }, "結果を見る");
   const backTitle = button({ id: "back-title", click: leaveGame }, "タイトルへ");

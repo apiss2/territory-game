@@ -16,7 +16,7 @@ export interface ResultSummary {
   sides: { name: string; area: string; share: string }[];
 }
 
-function withParticle(name: string, particle: string): string {
+export function withParticle(name: string, particle: string): string {
   return /[A-Za-z]$/.test(name) ? `${name} ${particle}` : `${name}${particle}`;
 }
 
