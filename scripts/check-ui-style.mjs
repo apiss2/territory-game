@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const COLOR_LITERAL = /#[0-9a-f]{3,8}\b|\b(?:rgb|hsl|hwb|lab|lch|oklab|oklch)a?\(/i;
 const SIDE_BORDER = /^border-(?:left|right|top|bottom|inline|block)(?:-(?:start|end))?(?:-width)?$/;
-const SHADOW_OWNERS = /^(?:\.card\b[^\s]*|\.settings\.open)$/;
+const SHADOW_OWNERS = /^\.card(?![\w-])[^\s]*$/;
 
 function declarationsOf(css) {
   const declarations = [];
@@ -64,7 +64,7 @@ const CSS_RULES = [
   ["transition: all は使わない", (d) => /^transition(?:-property)?$/.test(d.prop) && /\ball\b/.test(d.value)],
   ["無限に続くアニメーションは使わない", (d) => /^animation/.test(d.prop) && /\binfinite\b/.test(d.value)],
   [
-    "影はカードと設定パネルだけに付ける",
+    "影はカードだけに付ける",
     (d) => d.prop === "box-shadow" && d.value !== "none" && !d.selectors.every((s) => SHADOW_OWNERS.test(s)),
   ],
 ];

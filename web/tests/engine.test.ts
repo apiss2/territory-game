@@ -48,9 +48,12 @@ describe("engine", () => {
     const pending = [engine.cpu(0), engine.play(0)];
     worker.crash("worker crashed");
     for (const call of pending) await expect(call).rejects.toThrow("worker crashed");
-    const unnamed = engine.cpu(0);
-    worker.crash();
-    await expect(unnamed).rejects.toThrow("Worker エラー");
+    await expect(engine.newGame(1n, 0)).rejects.toThrow("worker crashed");
+
+    const silent = new FakeWorker();
+    const idle = new WorkerEngine(silent);
+    silent.crash();
+    await expect(idle.newGame(1n, 0)).rejects.toThrow("Worker エラー");
 
     const broken = new FakeWorker(undefined, undefined, Promise.reject("string loader error"));
     await expect(new WorkerEngine(broken).cpu(0)).rejects.toThrow("string loader error");

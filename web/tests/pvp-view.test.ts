@@ -47,7 +47,7 @@ describe("pvp view", () => {
     });
     expect(perspectiveOf(null)).toEqual({ seat: 0, opponent: "相手" });
     expect(perspectiveOf(matchState())).toEqual({ seat: 1, opponent: "相手" });
-    expect(matchOf({ phase: "idle" })).toBeNull();
+    expect(matchOf({ phase: "failed", message: "x" })).toBeNull();
     expect(matchOf({ phase: "finished", match: matchState() })).toEqual(matchState());
   });
 
@@ -68,21 +68,20 @@ describe("pvp view", () => {
   });
 
   it("describes each phase", () => {
-    expect(panelText({ phase: "idle" })).toEqual({ message: "対戦相手を探して対局を始めます" });
     const searching = { message: "対戦相手を探しています…" };
     expect(panelText({ phase: "searching", division: "plain", standing: null })).toEqual({
       ...searching,
-      ratings: "補助輪なし",
+      ratings: "数強モード",
     });
     const standing = { rating: 1499.6, rd: 1, games: 1, wins: 1 };
     expect(panelText({ phase: "searching", division: "assisted", standing })).toEqual({
       ...searching,
-      ratings: "補助輪ありのレート 1500",
+      ratings: "数弱モードのレート 1500",
     });
     expect(panelText({ phase: "failed", message: "x" })).toEqual({ message: "x", alert: true });
 
     const playing = { phase: "playing", online: true, deadline: 0 } as const;
-    const base = { ratings: "補助輪なし　あなた 1500　相手 1600" };
+    const base = { ratings: "数強モード　あなた 1500　相手 1600" };
     expect(panelText({ ...playing, match: matchState() })).toEqual({
       ...base,
       message: "対局中",
@@ -111,14 +110,14 @@ describe("pvp view", () => {
   ])("explains the end %#", (r, message) => {
     expect(panelText({ phase: "finished", match: matchState({ result: r }) })).toEqual({
       message,
-      ratings: "補助輪なしのレート 1500 → 1521（+21）",
+      ratings: "数強モードのレート 1500 → 1521（+21）",
     });
   });
 
   it("signs rating changes", () => {
     const ratings = (mine: number) =>
       panelText({ phase: "finished", match: matchState({ result: result(0, "score", mine) }) }).ratings;
-    expect(ratings(1480)).toBe("補助輪なしのレート 1500 → 1480（-20）");
-    expect(ratings(1500.4)).toBe("補助輪なしのレート 1500 → 1500（+0）");
+    expect(ratings(1480)).toBe("数強モードのレート 1500 → 1480（-20）");
+    expect(ratings(1500.4)).toBe("数強モードのレート 1500 → 1500（+0）");
   });
 });

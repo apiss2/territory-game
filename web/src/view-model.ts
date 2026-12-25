@@ -1,10 +1,20 @@
+import type { Division } from "./protocol.js";
 import type { BoardState, Form, HistoryEntry, LegalMove, Seat, Sign } from "./state.js";
 
 export const HUMAN = 0;
 export const CPU = 1;
 export const LEVEL_NAMES = ["弱い", "普通", "強い"] as const;
+export const DIVISION_NAMES: Record<Division, string> = { plain: "数強モード", assisted: "数弱モード" };
 export const COLORS = ["#1f56a8", "#b4321a"] as const;
 const BOARD_AREA = 400;
+
+export type FirstChoice = "random" | "me" | "cpu";
+
+export interface ResultSummary {
+  heading: string;
+  outcome: "win" | "lose" | "draw";
+  sides: { name: string; area: string; share: string }[];
+}
 
 function withParticle(name: string, particle: string): string {
   return /[A-Za-z]$/.test(name) ? `${name} ${particle}` : `${name}${particle}`;
@@ -42,11 +52,12 @@ export class Perspective {
     return `${withParticle(this.name(st.current), "の")}手番`;
   }
 
-  result(st: BoardState): { text: string; cls: string } {
-    const score = `（${this.scores(st).map(fmt).join(" - ")}）`;
-    if (st.winner === this.seat) return { text: `あなたの勝ち${score}`, cls: "result win" };
-    if (st.winner === -1) return { text: `引き分け${score}`, cls: "result draw" };
-    return { text: `${withParticle(this.opponent, "の")}勝ち${score}`, cls: "result lose" };
+  result(st: BoardState): ResultSummary {
+    const [areas, shares] = [this.scores(st), this.shares(st)];
+    const sides = ["あなた", this.opponent].map((name, k) => ({ name, area: fmt(areas[k]), share: shares[k] }));
+    if (st.winner === this.seat) return { heading: "Win!", outcome: "win", sides };
+    if (st.winner === -1) return { heading: "Draw", outcome: "draw", sides };
+    return { heading: "Lose", outcome: "lose", sides };
   }
 
   historyRow(e: HistoryEntry): { who: string; label: string | null; cards: string; gain: string } {
@@ -93,7 +104,7 @@ export function fmt(v: number): string {
   return rounded.toFixed(2).replace(/\.?0+$/, "");
 }
 
-export function firstSeat(choice: string, rand: number): Seat {
+export function firstSeat(choice: FirstChoice, rand: number): Seat {
   if (choice === "me") return HUMAN;
   if (choice === "cpu") return CPU;
   return rand < 0.5 ? HUMAN : CPU;

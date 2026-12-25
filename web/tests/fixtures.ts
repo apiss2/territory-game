@@ -64,6 +64,10 @@ export function makeRoot(): HTMLElement {
   return document.getElementById("app")!;
 }
 
+export function choose(root: HTMLElement, ...ids: string[]) {
+  for (const id of ids) root.querySelector<HTMLInputElement>(`#${id}`)!.click();
+}
+
 export function selectMove(root: HTMLElement, move: LegalMove, hand: Card[]) {
   const button = (selector: string) => root.querySelector<HTMLButtonElement>(selector)!;
   button(`#hand .card[data-idx="${move.i}"]`).click();
@@ -81,15 +85,18 @@ export function selectMove(root: HTMLElement, move: LegalMove, hand: Card[]) {
 
 export function idlePvp() {
   const listeners = new Set<(e: PvpEvent) => void>();
+  const emit = (e: PvpEvent) => listeners.forEach((l) => l(e));
   return {
     subscribe: vi.fn((l: (e: PvpEvent) => void) => {
       listeners.add(l);
     }),
-    search: vi.fn(async (_division: Division) => {}),
-    leave: vi.fn(),
+    search: vi.fn(async (division: Division) =>
+      emit({ type: "status", status: { phase: "searching", division, standing: null } }),
+    ),
+    leave: vi.fn(() => emit({ type: "status", status: { phase: "idle" } })),
     play: vi.fn(),
     resign: vi.fn(),
-    emit: (e: PvpEvent) => listeners.forEach((l) => l(e)),
+    emit,
   } satisfies PvpClient & { emit: (e: PvpEvent) => void };
 }
 

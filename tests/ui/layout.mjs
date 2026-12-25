@@ -31,22 +31,26 @@ async function assertDetects(page, rule, css, scope) {
   );
 }
 
-async function checkSettings(page) {
-  const viewport = page.viewportSize();
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.click("#settings-toggle");
-  await assertLayout(page, "設定を開いた画面", "#settings");
-  await assertDetects(page, "設定の項目名が左にない", ".settings .check { flex-direction: row; }", "#settings");
-  await page.click("#settings-toggle");
-  await page.setViewportSize(viewport);
+async function checkTitle(page) {
+  await assertLayout(page, "タイトル画面");
+  await assertDetects(page, "押しにくい", ".option { min-height: 0; }");
+  await page.check("#mode-pvp");
+  await assertLayout(page, "対人戦を選んだタイトル画面");
+}
+
+async function checkResult(page) {
+  await assertLayout(page, "結果", "#result-overlay");
+  await assertDetects(page, "はみ出し", ".result-actions { width: 130%; }", "#result-overlay");
+  await assertDetects(page, "押しにくい", ".result-actions button { height: 34px; }", "#result-overlay");
+  await page.click("#view-board");
 }
 
 async function run(player) {
   const { page } = player;
+  await checkTitle(page);
   await player.startCpuGame(0);
   await player.playCpuUntil(0, anyMove);
   await assertLayout(page, "開始直後");
-  await checkSettings(page);
   const mid = await player.playCpuUntil(10, anyMove);
   const move = mid.legal.find((m) => m.form === 1);
   await player.select(move, mid.hands[0]);
@@ -54,7 +58,9 @@ async function run(player) {
   for (const [rule, css] of BREAKAGES) await assertDetects(page, rule, css);
   await page.click("#play-btn");
   await player.playCpuUntil(mid.rules.turns, anyMove);
-  await assertLayout(page, "終局");
+  await player.waitForResult();
+  await checkResult(page);
+  await assertLayout(page, "終局後の盤面");
   await assertDetects(page, "無効なボタンの見分けがつかない", "button:disabled { background: var(--sheet); }");
   assert.deepEqual(player.errors, []);
 }

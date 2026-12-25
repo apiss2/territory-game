@@ -26,19 +26,20 @@ export class Player {
 
   async load() {
     await this.page.goto(this.urls.webUrl);
-    await this.page.waitForFunction(() => window.__tgState, null, WAIT);
+    await this.page.waitForFunction(() => document.querySelector("#title:not([hidden])"), null, WAIT);
   }
 
   async startCpuGame(level) {
-    await this.page.selectOption("#first", "me");
-    await this.page.selectOption("#level", String(level));
-    await this.page.click("#new-game");
+    await this.page.check("#mode-cpu");
+    await this.page.check("#first-me");
+    await this.page.check(`#level-${level}`);
+    await this.page.click("#start");
   }
 
   async playCpuUntil(turn, pick) {
     while (true) {
       await this.page.waitForFunction(
-        () => window.__tgState.over || document.querySelector("#hand .card:not(:disabled)"),
+        () => window.__tgState?.over || document.querySelector("#hand .card:not(:disabled)"),
         null,
         WAIT,
       );
@@ -50,9 +51,9 @@ export class Player {
   }
 
   async search(division) {
-    await this.page.setChecked("#guide", division === "assisted");
-    await this.page.selectOption("#mode", "pvp");
-    await this.page.click("#new-game");
+    await this.page.check("#mode-pvp");
+    await this.page.check(`#division-${division}`);
+    await this.page.click("#start");
   }
 
   waitForMatch() {
@@ -68,11 +69,11 @@ export class Player {
   }
 
   async waitForResult() {
-    await this.page.waitForFunction(() => window.__tgState.over, null, WAIT);
+    await this.page.waitForSelector("#result-overlay:not([hidden])", WAIT);
     return {
-      result: (await this.page.textContent("#result")).trim(),
-      message: await this.page.textContent("#pvp-message"),
-      ratings: await this.page.textContent("#pvp-ratings"),
+      heading: await this.page.textContent("#result-heading"),
+      reason: await this.page.textContent("#result-reason"),
+      ratings: await this.page.textContent("#result-ratings"),
     };
   }
 

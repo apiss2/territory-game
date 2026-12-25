@@ -25,6 +25,8 @@ describe("check-ui-style", () => {
     ["transition", ".a { transition: all 0.2s; }"],
     ["無限", ".a { animation: pulse 1s infinite; }"],
     ["影は", ".panel { box-shadow: 0 1px 2px var(--shadow); }"],
+    ["影は", ".result-card { box-shadow: 0 1px 2px var(--shadow); }"],
+    ["影は", ".settings.open { box-shadow: 0 1px 2px var(--shadow); }"],
     ["影は", ".card, .panel { box-shadow: 0 1px 2px var(--shadow); }"],
   ])("rejects %s: %s", (message, css) => {
     const found = messages(css);

@@ -1,3 +1,3 @@
 import { boot } from "./app.js";
 
-void boot(document.getElementById("app")!);
+boot(document.getElementById("app")!);

@@ -1,8 +1,10 @@
 import { button, h } from "./dom.js";
-import type { Division, EndReason, MatchStateMessage, RatingView } from "./protocol.js";
+import type { EndReason, MatchStateMessage, RatingView } from "./protocol.js";
 import type { PvpStatus } from "./pvp-client.js";
 import type { BoardState } from "./state.js";
-import { Perspective } from "./view-model.js";
+import { DIVISION_NAMES, Perspective } from "./view-model.js";
+
+export type SessionStatus = Exclude<PvpStatus, { phase: "idle" }>;
 
 interface PanelText {
   message: string;
@@ -11,8 +13,6 @@ interface PanelText {
 }
 
 const CLOCK_INTERVAL_MS = 250;
-
-const DIVISION_NAMES: Record<Division, string> = { plain: "補助輪なし", assisted: "補助輪あり" };
 
 const REJECTIONS: Record<string, string> = {
   stale_turn: "局面が更新されました",
@@ -50,7 +50,7 @@ export function rejectionText(code: string): string {
   return REJECTIONS[code] ?? `操作を受け付けられませんでした: ${code}`;
 }
 
-export function matchOf(status: PvpStatus): MatchStateMessage | null {
+export function matchOf(status: SessionStatus): MatchStateMessage | null {
   return "match" in status ? status.match : null;
 }
 
@@ -84,10 +84,8 @@ function changeText({ players, seat, division }: MatchStateMessage, ratings: [Ra
   return `${DIVISION_NAMES[division]}のレート ${before} → ${after}（${diff}）`;
 }
 
-export function panelText(status: PvpStatus): PanelText {
+export function panelText(status: SessionStatus): PanelText {
   switch (status.phase) {
-    case "idle":
-      return { message: "対戦相手を探して対局を始めます" };
     case "searching": {
       const { division, standing } = status;
       const ratings = `${DIVISION_NAMES[division]}${standing ? `のレート ${rate(standing)}` : ""}`;
@@ -126,7 +124,7 @@ export class PvpPanel {
     this.element = h("div", { id: "pvp", class: "panel pvp", hidden: true }, ...children);
   }
 
-  show(status: PvpStatus | null): void {
+  show(status: SessionStatus | null): void {
     clearInterval(this.timer);
     this.element.hidden = status === null;
     if (!status) return;

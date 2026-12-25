@@ -119,17 +119,24 @@ describe("view-model", () => {
     expect(CPU_MATCH.turnLabel(baseState({ current: CPU }), true)).toBe("CPU が考えています…");
     expect(CPU_MATCH.turnLabel(baseState({ current: CPU }), false)).toBe("CPU の手番");
 
+    const sides = (mine: [string, string], theirs: [string, string], opponent = "CPU") => [
+      { name: "あなた", area: mine[0], share: mine[1] },
+      { name: opponent, area: theirs[0], share: theirs[1] },
+    ];
     expect(CPU_MATCH.result(baseState({ over: true, winner: HUMAN, scores: [10, 2] }))).toEqual({
-      text: "あなたの勝ち（10 - 2）",
-      cls: "result win",
+      heading: "Win!",
+      outcome: "win",
+      sides: sides(["10", "2.50%"], ["2", "0.50%"]),
     });
-    expect(CPU_MATCH.result(baseState({ over: true, winner: CPU, scores: [2, 10] }))).toEqual({
-      text: "CPU の勝ち（2 - 10）",
-      cls: "result lose",
+    expect(CPU_MATCH.result(baseState({ over: true, winner: CPU, scores: [0, 400] }))).toEqual({
+      heading: "Lose",
+      outcome: "lose",
+      sides: sides(["0", "0.00%"], ["400", "100.00%"]),
     });
     expect(CPU_MATCH.result(baseState({ over: true, winner: -1, scores: [5, 5] }))).toEqual({
-      text: "引き分け（5 - 5）",
-      cls: "result draw",
+      heading: "Draw",
+      outcome: "draw",
+      sides: sides(["5", "1.25%"], ["5", "1.25%"]),
     });
 
     const pass = { label: null, cards: "", gain: "" };
@@ -160,8 +167,12 @@ describe("view-model", () => {
     expect(second.turnLabel(baseState({ current: 0 }), true)).toBe("相手が考えています…");
     expect(second.turnLabel(baseState({ current: 1 }), true)).toBe("あなたの手番");
     const fin = (winner: 0 | 1) => second.result(baseState({ over: true, winner, scores: [3, 7] }));
-    expect(fin(1)).toEqual({ text: "あなたの勝ち（7 - 3）", cls: "result win" });
-    expect(fin(0)).toEqual({ text: "相手の勝ち（7 - 3）", cls: "result lose" });
+    const sides = [
+      { name: "あなた", area: "7", share: "1.75%" },
+      { name: "相手", area: "3", share: "0.75%" },
+    ];
+    expect(fin(1)).toEqual({ heading: "Win!", outcome: "win", sides });
+    expect(fin(0)).toEqual({ heading: "Lose", outcome: "lose", sides });
     expect(second.historyRow({ type: "pass", player: 0 }).who).toBe("相手");
     const st = baseState();
     const mirrored = baseState({ hands: [[], st.hands[0]] });
