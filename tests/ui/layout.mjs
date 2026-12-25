@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { runInBrowser } from "../e2e/browser.mjs";
 import { Player, anyMove } from "../e2e/player.mjs";
-import { startLocalWeb } from "../e2e/servers.mjs";
+import { startServer } from "../e2e/servers.mjs";
 import { assertLayout, layoutIssues } from "./layout-rules.mjs";
 
 const BREAKAGES = [
@@ -65,11 +65,11 @@ async function run(player) {
   assert.deepEqual(player.errors, []);
 }
 
-const web = await startLocalWeb();
+const server = await startServer();
 await runInBrowser(
   async (browser) => {
-    await run(await Player.open(browser, "layout", web, fixRandomness));
+    await run(await Player.open(browser, "layout", server.url, fixRandomness));
     console.log("OK layout");
   },
-  { cleanUp: web.stop },
+  { cleanUp: server.stop },
 );

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { runInBrowser } from "./browser.mjs";
 import { Player, findMatch, playTurns } from "./player.mjs";
 import { assertLayout } from "../ui/layout-rules.mjs";
-import { startServers } from "./servers.mjs";
+import { startServer } from "./servers.mjs";
 
 const outDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "out");
 const GRACE_MS = 6_000;
@@ -26,6 +26,22 @@ async function settledProfiles(players, division, games) {
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error("レートが更新されません");
+}
+
+async function publicFiles() {
+  const status = async (file) => (await fetch(`${server.url}${file}`)).status;
+  for (const file of ["/", "/style.css", "/dist/main.js", "/dist/worker.js", "/pkg/tg_wasm.wasm"])
+    assert.equal(await status(file), 200, file);
+  for (const file of [
+    "/unknown",
+    "/.assetsignore",
+    "/package.json",
+    "/tsconfig.json",
+    "/src/main.ts",
+    "/tests/app.test.ts",
+    "/node_modules/typescript/package.json",
+  ])
+    assert.equal(await status(file), 404, file);
 }
 
 async function fullGame(players) {
@@ -137,15 +153,15 @@ async function disconnect(players) {
   assert.equal(reason, "相手の接続が切れました");
 }
 
-const scenarios = { fullGame, cancelSearch, rematchAndLeave, reloadAndResign, disconnect };
+const scenarios = { publicFiles, fullGame, cancelSearch, rematchAndLeave, reloadAndResign, disconnect };
 
 fs.mkdirSync(outDir, { recursive: true });
-const servers = await startServers({ DISCONNECT_GRACE_MS: String(GRACE_MS) });
+const server = await startServer({ DISCONNECT_GRACE_MS: String(GRACE_MS) });
 await runInBrowser(
   async (browser) => {
     for (const [name, scenario] of Object.entries(scenarios)) {
       const startedAt = Date.now();
-      const players = await Promise.all(["A", "B"].map((id) => Player.open(browser, `${name} ${id}`, servers)));
+      const players = await Promise.all(["A", "B"].map((id) => Player.open(browser, `${name} ${id}`, server.url)));
       await scenario(players);
       assert.deepEqual(
         players.flatMap((p) => p.errors),
@@ -154,5 +170,5 @@ await runInBrowser(
       console.log(`OK ${name} (${((Date.now() - startedAt) / 1000).toFixed(1)}s)`);
     }
   },
-  { cleanUp: servers.stop, describeFailure: () => servers.log.join("").slice(-4000) },
+  { cleanUp: server.stop, describeFailure: () => server.log.join("").slice(-4000) },
 );

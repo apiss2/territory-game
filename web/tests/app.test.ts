@@ -364,7 +364,6 @@ describe("app", () => {
   it("boots main entry point with real WASM via Worker", async () => {
     vi.stubGlobal("Worker", FakeWorker);
     const root = makeRoot();
-    document.head.innerHTML = '<meta name="tg-server" content="http://server.test">';
     vi.resetModules();
     await import("../src/main.js");
     expect(screens(root)).toEqual(TITLE);
