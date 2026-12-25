@@ -25,12 +25,9 @@ export class ResultOverlay {
   private readonly card: HTMLElement;
   readonly element: HTMLElement;
 
-  constructor(
-    { onRematch, onViewBoard, onTitle, onShare }: ResultActions,
-    private readonly sharer: Sharer,
-  ) {
+  constructor({ onRematch, onViewBoard, onTitle, onShare }: ResultActions, { label }: Sharer) {
     this.rematch = button({ id: "rematch", class: "primary", click: onRematch }, "再戦");
-    this.share = button({ id: "share", class: "share", click: () => void this.runShare(onShare) }, sharer.label);
+    this.share = button({ id: "share", class: "share", click: () => void this.runShare(onShare) }, label);
     const actions = h(
       "div",
       { class: "result-actions" },
@@ -58,14 +55,14 @@ export class ResultOverlay {
     );
     this.reason.textContent = reason;
     this.ratings.textContent = ratings;
-    this.shareNote.textContent = this.sharer.guide;
+    this.shareNote.textContent = "";
     this.rematch.focus();
   }
 
   private async runShare(onShare: () => Promise<void>): Promise<void> {
     this.share.disabled = true;
     this.shareNote.textContent = await onShare().then(
-      () => this.sharer.guide,
+      () => "",
       () => "共有できませんでした",
     );
     this.share.disabled = false;
