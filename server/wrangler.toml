@@ -31,5 +31,5 @@ new_sqlite_classes = ["MatchmakerDO", "MatchDO"]
 [[d1_databases]]
 binding = "DB"
 database_name = "territory-game"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "a4a7c433-f7da-4df2-bc7a-ce692a1d2d2c"
 migrations_dir = "migrations"
