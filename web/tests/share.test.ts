@@ -114,15 +114,15 @@ describe("device sharer", () => {
 
   it.each([
     [true, true, "結果を共有"],
-    [true, false, "X に投稿"],
-    [false, true, "X に投稿"],
+    [true, false, "ツイートする"],
+    [false, true, "ツイートする"],
   ])("with coarse pointer %s and file sharing %s offers %s", (coarse, canShare, label) => {
     useDevice({ coarse, canShare });
     expect(deviceSharer().label).toBe(label);
   });
 
-  it("posts to X on a browser without a share sheet", () => {
-    expect(deviceSharer().label).toBe("X に投稿");
+  it("posts to Twitter on a browser without a share sheet", () => {
+    expect(deviceSharer().label).toBe("ツイートする");
   });
 
   it("hands the text and the image to the share sheet", async () => {
@@ -144,7 +144,7 @@ describe("device sharer", () => {
     await expect(deviceSharer().send(post())).rejects.toThrow("broken");
   });
 
-  it("copies the image before opening the X composer", async () => {
+  it("copies the image before opening the Twitter composer", async () => {
     const steps: string[] = [];
     const items: Record<string, Promise<Blob>>[] = [];
     vi.stubGlobal(
@@ -172,7 +172,7 @@ describe("device sharer", () => {
     expect([origin + pathname, searchParams.get("text")]).toEqual(["https://x.com/intent/post", post().text]);
   });
 
-  it("does not open the X composer when copying fails", async () => {
+  it("does not open the Twitter composer when copying fails", async () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     vi.stubGlobal("ClipboardItem", class {});
     setNavigator({ clipboard: { write: () => Promise.reject(new Error("denied")) } });
@@ -182,10 +182,10 @@ describe("device sharer", () => {
 });
 
 describe("share button", () => {
-  it("shows guidance, progress, success, and failure, and resets for the next result", async () => {
+  it("shows guidance, progress, and failure, and resets for the next result", async () => {
     const attempts: { resolve: () => void; reject: (e: unknown) => void }[] = [];
     const send = vi.fn<Sharer["send"]>(() => new Promise((resolve, reject) => attempts.push({ resolve, reject })));
-    const sharer: Sharer = { label: "共有", guide: "案内", done: "完了", send };
+    const sharer: Sharer = { label: "共有", guide: "案内", send };
     const newGame = async () => finalState(0) as State;
     const root = makeRoot();
     mountApp(root, { newGame } as Engine, idlePvp(), { sharer });
@@ -208,7 +208,7 @@ describe("share button", () => {
     choose(root, "share");
     attempts[1].resolve();
     await flush();
-    expect(look()).toEqual(["共有", false, "完了"]);
+    expect(look()).toEqual(["共有", false, "案内"]);
     choose(root, "view-board", "show-result");
     expect(look()).toEqual(["共有", false, "案内"]);
   });

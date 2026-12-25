@@ -10,7 +10,6 @@ export interface SharePost {
 export interface Sharer {
   label: string;
   guide: string;
-  done: string;
   send: (post: SharePost) => Promise<void>;
 }
 
@@ -21,7 +20,6 @@ const isCancel = (e: unknown) => e instanceof DOMException && e.name === "AbortE
 const sheetSharer: Sharer = {
   label: "結果を共有",
   guide: "",
-  done: "",
   async send({ text, image }) {
     const files = [pngFile([await svgToPng(image)])];
     await navigator.share({ text, files }).catch((e: unknown) => {
@@ -30,10 +28,9 @@ const sheetSharer: Sharer = {
   },
 };
 
-const xSharer: Sharer = {
-  label: "X に投稿",
+const twitterSharer: Sharer = {
+  label: "ツイートする",
   guide: "画像をコピーして投稿画面を開きます",
-  done: "投稿画面に画像を貼り付けてください",
   async send({ text, image }) {
     await navigator.clipboard.write([new ClipboardItem({ [PNG]: svgToPng(image) })]);
     window.open(`https://x.com/intent/post?${new URLSearchParams({ text })}`, "_blank", "noopener");
@@ -45,5 +42,5 @@ export function deviceSharer(): Sharer {
     "canShare" in navigator &&
     window.matchMedia("(pointer: coarse)").matches &&
     navigator.canShare({ files: [pngFile([])] });
-  return hasSheet ? sheetSharer : xSharer;
+  return hasSheet ? sheetSharer : twitterSharer;
 }
